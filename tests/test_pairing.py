@@ -19,6 +19,22 @@ class PairingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "HTTP 403"):
                 obtain_config("https://glpi.test/plugins/instaladorinventario", lambda _: None, lambda: False)
 
+    def test_claim_sends_device_key_in_body_and_header(self):
+        def reply(payload, status):
+            response = MagicMock()
+            response.__enter__.return_value.status = status
+            response.__enter__.return_value.read.return_value = payload
+            return response
+        created = reply(b'{"device":"KEY","code":"ABCDE-FGH23","expires_in":600}', 201)
+        claimed = reply(b'{"server":"s","tag":"t","client_id":"c","client_secret":"x"}', 200)
+        with patch("pairing.build_opener") as opener, patch("pairing.time.sleep"):
+            opener.return_value.open.side_effect = [created, claimed]
+            config = obtain_config("https://glpi.test/plugins/instaladorinventario", lambda _: None, lambda: False)
+        request = opener.return_value.open.call_args_list[1].args[0]
+        self.assertEqual(config["tag"], "t")
+        self.assertIn(b'"device": "KEY"', request.data)
+        self.assertEqual(request.get_header("Authorization"), "Bearer KEY")
+
     def test_http_410_while_waiting_means_expired(self):
         created = MagicMock()
         created.__enter__.return_value.status = 201

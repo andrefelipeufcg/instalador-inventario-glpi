@@ -27,6 +27,8 @@ def obtain_config(portal, notify, cancelled, on_code=None):
         headers = {"Content-Type": "application/json"}
         if bearer:
             headers["Authorization"] = "Bearer " + bearer
+            # O Apache da homologação descarta Authorization; o plugin lê a chave também do corpo.
+            body = {**body, "device": bearer}
         req = Request(portal + path, json.dumps(body).encode(), headers)
         with client.open(req, timeout=12) as response:
             return response.status, json.loads(response.read(16384))
