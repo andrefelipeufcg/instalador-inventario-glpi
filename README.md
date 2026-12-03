@@ -1,0 +1,1 @@
+# instalador-inventario-glpi
