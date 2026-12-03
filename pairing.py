@@ -13,8 +13,14 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def obtain_config(portal, notify, cancelled):
-    if urlsplit(portal).scheme != "https":
+    address = urlsplit(portal)
+    if address.scheme != "https":
         raise ValueError("Portal precisa usar HTTPS.")
+    if address.hostname and (address.hostname == "invalid" or address.hostname.endswith(".invalid")):
+        raise ValueError(
+            "Este instalador foi gerado com um endereço fictício de teste. "
+            "Solicite à equipe responsável uma versão configurada com o endereço real do portal."
+        )
     client = build_opener(NoRedirect())
     def post(path, body, bearer=None):
         headers = {"Content-Type": "application/json"}
