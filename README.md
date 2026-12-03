@@ -1,1 +1,102 @@
-# instalador-inventario-glpi
+# Instalador de inventário GLPI da UFCG
+
+Instalador Windows x64 com autorização pelo Google Workspace. O GitHub Actions gera um ZIP para todos os setores. A cada instalação, um técnico aprova a máquina e escolhe o setor no portal da instituição. O servidor entrega ao computador somente a credencial de inventário correspondente. O agente continua funcionando após o técnico sair.
+
+## 1. Testar o encaminhamento hoje, antes de configurar o portal
+
+1. Na **homologação** do GLPI 11, habilite inventário com autenticação OAuth. Em **Configurar → Clientes OAuth**, crie dois clientes de teste com concessão **Client Credentials** e escopo **inventory**, por exemplo STI e CFP. Guarde os pares no cofre da equipe no momento da criação.
+2. Com a equipe do GLPI, crie as entidades, localizações e regras para os destinos da tabela. Escolham onde representar o setor, por exemplo um grupo ou um cadastro patrimonial associado. Um nome de cliente OAuth não atribui entidade automaticamente. Usem a etiqueta de inventário nas regras disponíveis na versão instalada e validem os resultados com o simulador do GLPI.
+3. Em cada uma das três VMs Windows x64, use Python 3.13 x64 e uma cópia do código. Em um PowerShell administrativo, na raiz do repositório, execute:
+
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-windows.txt
+.\build.ps1 -Portal https://piloto.example.invalid -PrepareOnly
+.\.venv\Scripts\python.exe pilot.py
+```
+
+O modo de piloto prepara o MSI verificado e lê o par de teste no terminal. O secret é digitado em campo oculto. O endereço fictício acima é somente para preparar os arquivos desta modalidade. O script de piloto não é distribuído no ZIP. A máquina deve alcançar o GLPI de homologação.
+
+| Máquina | Par OAuth | Etiqueta | Resultado a conferir |
+| --- | --- | --- | --- |
+| A | STI de teste | STI-SEPLAN | Entidade STI, setor SEPLAN, bloco AA |
+| B | Mesmo par STI | STI-PRGAF | Entidade STI, setor PRGAF, bloco AA |
+| C | CFP de teste | CFP-TESTE | Entidade CFP, localização de teste |
+
+Use máquinas distintas na **primeira importação**. Se possível, A e B devem estar na mesma sub-rede. Confira horário do envio, entidade, setor, localização e visibilidade com os perfis das duas equipes. Repita em uma máquina já inventariada e confira se o mesmo ativo foi atualizado. Transferência de ativos existentes tem regras próprias. Uma TAG é um dado declarado pela máquina e não constitui prova de identidade para isolamento de segurança entre entidades.
+
+## 2. Preparar o portal interno
+
+Defina com a Infra um nome HTTPS, o domínio oficial das contas Google dos técnicos e a URL HTTPS do inventário. Os nomes `example.invalid` são exemplos. Configure primeiro para homologação.
+
+1. No Google Cloud/Google Auth Platform da instituição, registre uma aplicação **Web** para login Google, com os escopos de identidade `openid email`. Configure o público institucional e o URI de redirecionamento **exato** `https://NOME-DO-PORTAL/callback`. Separe o client ID e o client secret **deste aplicativo Google** dos pares **do GLPI Agent**.
+2. No servidor do portal, use um checkout do projeto e Docker Compose. Prepare os arquivos privados abaixo. O diretório `private/` está ignorado pelo Git. Use arquivos montados pelo cofre institucional ou instale-os protegidos no servidor. Somente o serviço e a equipe administradora precisam lê-los.
+3. Execute os comandos abaixo **no Linux do servidor**, a partir do repositório. A imagem roda com UID 10001. A equipe que administra o host pode usar outro mecanismo de ACL equivalente.
+
+```sh
+umask 077
+mkdir -p private/secrets
+cp portal/settings.example.env private/settings.env
+cp portal/policy.example.json private/policy.json
+openssl rand -hex 32 > private/secrets/session-key
+```
+
+| Arquivo | Preenchimento |
+| --- | --- |
+| `private/settings.env` | Origem HTTPS do portal, client ID do aplicativo Google, domínio Workspace e URL HTTPS do inventário. |
+| `private/secrets/google-client-secret` | Secret do aplicativo Google, em uma linha. |
+| `private/secrets/sti.json` e `cfp.json` | Em cada arquivo, o par do cliente GLPI correspondente, no formato `{"client_id":"VALOR_DO_GRUPO","client_secret":"SECRET_DO_GRUPO"}`. |
+| `private/policy.json` | Etiquetas, nomes visíveis, referência ao arquivo de credencial e lista de etiquetas permitidas por técnico. Os exemplos SEPLAN e PRGAF referenciam o mesmo arquivo STI. |
+
+```sh
+sudo chgrp -R 10001 private
+sudo chmod 750 private private/secrets
+sudo chmod 640 private/policy.json private/secrets/*
+docker compose --env-file private/settings.env up -d --build
+```
+
+4. No proxy reverso da Infra, publique a **origem HTTPS** definida em `PROVISIONING_URL`, preserve o cabeçalho `Host` e encaminhe as requisições para `http://127.0.0.1:8080` no host Docker. Permita acesso tanto do PC a inventariar quanto do navegador do técnico, via rede institucional ou VPN conforme a política local. Autorize saída HTTPS do portal para login Google. Limite requisições por origem no proxy, especialmente criação de solicitações e consulta de códigos. Configure logs para omitir corpos, cabeçalhos de autorização e parâmetros de retorno do OAuth.
+5. Peça ao técnico para entrar no portal com a conta institucional. No primeiro acesso sem destinos, a página mostra o identificador estável **sub** da conta. Confira a identidade com a equipe e substitua o identificador fictício no `policy.json`. O servidor relê a política ao consultar, aprovar e entregar a configuração. O domínio institucional sozinho não concede permissão. Faça o mesmo para o técnico do CFP.
+6. Teste HTTPS e o login com uma conta autorizada, uma conta institucional sem permissão e uma conta pessoal. A primeira deve ver o formulário de código. A segunda deve ver apenas o próprio identificador. A terceira deve ter o acesso recusado.
+
+O SQLite em `portal_state` guarda solicitações temporárias. O código mostrado ao técnico vence em dez minutos. O computador mantém em memória uma segunda chave aleatória privada, e o banco armazena o hash dessa chave. A autorização só pode ser consumida uma vez. Se a conexão cair durante a entrega, comece outra solicitação. A implantação fornecida usa uma instância do portal e um volume SQLite local.
+
+## 3. Gerar e distribuir o instalador pelo GitHub
+
+1. Suba o código revisado para o repositório GitHub, **incluindo** `.gitignore` e `.github/workflows/release.yml`. Confira com `git status --short` e `git check-ignore configsCentros.json` antes do commit. O JSON local legado não participa do build.
+2. Em **Settings → Secrets and variables → Actions → Variables**, crie a variável de repositório `PROVISIONING_URL` com a origem HTTPS real do portal. Exemplo de formato: `https://provisionamento.example.invalid`. Nesta configuração do Actions só entra o endereço público.
+3. Depois que o workflow estiver no branch padrão, em **Actions → Instalador Windows → Run workflow**, execute uma compilação de teste. Baixe o artefato da execução para homologar. A publicação automática acontece quando você enviar uma tag começando por `v` para o commit aprovado, por exemplo:
+
+```sh
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+4. Acesse **Releases** e baixe o arquivo **InstaladorGLPI-Windows-x64.zip** na lista de assets. Em repositório privado, conceda leitura aos técnicos ou disponibilize o mesmo ZIP no portal de distribuição institucional. A conta GitHub controla o download e a conta Google autoriza a instalação. [Releases deste projeto](https://github.com/andrefelipeufcg/instalador-inventario-glpi/releases)
+
+O workflow baixa o MSI oficial **1.21 x64**, verifica seu SHA-256 fixado em `build.ps1` e inclui apenas esse MSI como arquivo de dados do projeto. A origem do portal, o nome do MSI e o hash entram no código compilado. A lista do PyInstaller é explícita. Para aprovar outra versão, atualize a versão e o hash oficial, homologue e gere nova release. O MSI é assinado pela TECLIB SAS. O EXE gerado pelo projeto ainda não possui assinatura institucional.
+
+**Build local em PowerShell** com Python 3.13 x64:
+
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-windows.txt
+$env:Path = (Resolve-Path .venv\Scripts).Path + ';' + $env:Path
+.\build.ps1 -Portal https://SEU-PORTAL
+Compress-Archive dist\InstaladorGLPI\* InstaladorGLPI-Windows-x64.zip -Force
+```
+
+## 4. O que o técnico faz no dia a dia
+
+1. Baixe o ZIP oficial, confira a origem e extraia **a pasta inteira** no PC do setor.
+2. Execute `InstaladorGLPI.exe` e autorize a elevação do Windows. Clique em **Instalar ou reconfigurar agente**.
+3. No celular ou notebook do técnico, abra o endereço institucional conhecido do portal, faça login com Google e informe o código exibido no PC. Confira código e nome do computador antes de escolher o destino.
+4. Selecione o setor e aprove. O PC recebe somente o servidor, a etiqueta e o par daquela unidade por HTTPS. O código do técnico e o identificador privado da máquina têm funções distintas.
+5. Aguarde a instalação. O EXE verifica o hash e a assinatura do MSI, instala o serviço quando ausente, interrompe o serviço para aplicar a configuração e grava o par e a etiqueta em uma transação do Registro x64. A chave nativa fica com acesso para SYSTEM e Administradores. O segredo permanece legível pelas identidades privilegiadas que precisam usá-lo. O programa evita passá-lo na linha de comando do MSI. Ele solicita o primeiro inventário e inicia o serviço para os próximos.
+6. Confira a chegada no GLPI pelo horário e identificador do ativo. Serviço iniciado e inventário recebido são verificações diferentes. Se a rede estava indisponível, acompanhe a próxima comunicação do agente.
+
+**Máquinas já instaladas e rotação.** O botão reconfigura o serviço existente. Use com o agente oficial Windows x64 compatível com OAuth, instalado como LocalSystem. Para padronizar a versão de um agente preexistente, use o MSI homologado pelo procedimento de atualização da Infra. Ao rotacionar um segredo, crie o novo par no GLPI, atualize o arquivo no cofre e reautorize os PCs do lote. Confirme os envios e revogue o par antigo. A troca no cofre vale imediatamente para novas autorizações. A atualização automática de máquinas já configuradas depende do canal de gestão da Infra.
+
+## Verificação de desenvolvimento
+
+Em Windows, instale `requirements-windows.txt` e `portal/requirements.txt` na venv e execute `python -m unittest discover -s tests -v`. Os testes do portal usam credenciais e sessões fictícias. Homologue o retorno real do Google, as regras e a visibilidade no GLPI em máquinas descartáveis antes de publicar para produção.

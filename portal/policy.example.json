@@ -1,0 +1,11 @@
+{
+  "destinations": {
+    "STI-SEPLAN": {"label": "SEPLAN · Bloco AA · STI", "credential": "sti"},
+    "STI-PRGAF": {"label": "PRGAF · Bloco AA · STI", "credential": "sti"},
+    "CFP-TESTE": {"label": "CFP · Homologação", "credential": "cfp"}
+  },
+  "technicians": {
+    "SUB_GOOGLE_DO_TECNICO_STI": ["STI-SEPLAN", "STI-PRGAF"],
+    "SUB_GOOGLE_DO_TECNICO_CFP": ["CFP-TESTE"]
+  }
+}

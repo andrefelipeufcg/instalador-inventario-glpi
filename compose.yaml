@@ -1,0 +1,20 @@
+services:
+  portal:
+    build: ./portal
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      PROVISIONING_URL: ${PROVISIONING_URL:?Informe a origem HTTPS}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?Informe o ID do aplicativo Google}
+      GOOGLE_WORKSPACE_DOMAIN: ${GOOGLE_WORKSPACE_DOMAIN:?Informe o domínio Workspace}
+      GLPI_SERVER: ${GLPI_SERVER:?Informe a URL HTTPS de inventário}
+      PROVISION_SECRETS_DIR: /private/secrets
+      PROVISION_POLICY: /private/policy.json
+      PROVISION_DB: /state/requests.sqlite
+    volumes:
+      - ./private:/private:ro
+      - portal_state:/state
+volumes:
+  portal_state:
+

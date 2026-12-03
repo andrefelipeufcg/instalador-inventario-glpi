@@ -1,0 +1,156 @@
+"""Instalação x64 e configuração atômica da chave nativa do GLPI Agent."""
+import hashlib
+import os
+import subprocess
+import winreg
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import win32api
+import win32con
+import win32event
+import win32security
+import win32service
+import win32serviceutil
+import win32transaction
+import winerror
+import pywintypes
+from win32com.shell import shell, shellcon
+
+SYSTEM32 = Path(os.environ["SystemRoot"]) / "System32"
+SERVICE = "glpi-agent"
+KEY = r"SOFTWARE\GLPI-Agent"
+
+
+def verificar_assinatura_msi(msi, expected):
+    with msi.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+            raise ValueError("O hash do MSI difere do pacote oficial selecionado.")
+    script = (
+        "$s=Get-AuthenticodeSignature -LiteralPath $env:_GLPI_MSI_PATH; "
+        "if ($s.Status -ne 'Valid' -or "
+        "$s.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'TECLIB SAS') { exit 1 }"
+    )
+    result = subprocess.run([str(SYSTEM32 / "WindowsPowerShell/v1.0/powershell.exe"),
+                             "-NoProfile", "-NonInteractive", "-Command", script],
+                            env={**os.environ, "_GLPI_MSI_PATH": str(msi)}, timeout=60,
+                            capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    if result.returncode:
+        raise ValueError("O Windows não confirmou uma assinatura válida de TECLIB SAS no MSI.")
+
+
+def agent_settings(config):
+    for name in ("server", "tag", "client_id", "client_secret"):
+        value = config.get(name)
+        if not isinstance(value, str) or not value.strip() or any(c in value for c in "\x00\r\n,"):
+            raise ValueError("Configuração inválida recebida do portal.")
+    url = urlsplit(config["server"])
+    if url.scheme != "https" or not url.hostname or url.username or url.password or url.query or url.fragment:
+        raise ValueError("Destino de inventário HTTPS inválido.")
+    return {"server": config["server"], "tag": config["tag"], "oauth-client-id": config["client_id"],
+            "oauth-client-secret": config["client_secret"], "no-ssl-check": "0", "debug": "0",
+            "no-httpd": "1", "delaytime": "10"}
+
+
+def configure_registry(settings):
+    # A mesma transação protege contra mistura de cliente, servidor e TAG num erro.
+    tx = win32transaction.CreateTransaction()
+    try:
+        key = win32api.RegOpenKeyTransacted(win32con.HKEY_LOCAL_MACHINE, KEY,
+                                            win32con.KEY_ALL_ACCESS | win32con.KEY_WOW64_64KEY, tx)
+        try:
+            sd = win32security.ConvertStringSecurityDescriptorToSecurityDescriptor(
+                "D:P(A;CI;KA;;;SY)(A;CI;KA;;;BA)", win32security.SDDL_REVISION_1)
+            win32api.RegSetKeySecurity(key, win32security.DACL_SECURITY_INFORMATION |
+                                       win32security.PROTECTED_DACL_SECURITY_INFORMATION, sd)
+            for name, value in settings.items():
+                win32api.RegSetValueEx(key, name, 0, win32con.REG_SZ, value)
+        finally:
+            key.Close()
+        win32transaction.CommitTransaction(tx)
+    finally:
+        tx.Close()
+
+
+def service_status():
+    try:
+        return win32serviceutil.QueryServiceStatus(SERVICE)[1]
+    except pywintypes.error as exc:
+        if exc.winerror == winerror.ERROR_SERVICE_DOES_NOT_EXIST:
+            return None
+        raise
+
+
+def submit_initial_inventory(notify):
+    program_files = Path(shell.SHGetFolderPath(0, shellcon.CSIDL_PROGRAM_FILES, 0, 0))
+    agent_dir = program_files / "GLPI-Agent"
+    if not (agent_dir / "glpi-agent.bat").is_file():
+        notify("Primeiro envio pendente pelo serviço. Confira o horário no GLPI.")
+        return
+    notify("Solicitando o primeiro inventário ao agente.")
+    try:
+        result = subprocess.run([str(SYSTEM32 / "cmd.exe"), "/d", "/c", "glpi-agent.bat", "--force"],
+                                cwd=agent_dir, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                creationflags=subprocess.CREATE_NO_WINDOW, timeout=180)
+        if result.returncode:
+            notify("Primeira execução pendente. O serviço continuará agendando inventários.")
+    except (OSError, subprocess.TimeoutExpired):
+        notify("Primeira execução não confirmada. Confira o agente e o recebimento no GLPI.")
+
+
+def install_agent(msi, checksum, config, notify):
+    settings = agent_settings(config)
+    mutex = win32event.CreateMutex(None, False, r"Global\UFCG-GLPI-Agent-Provision")
+    try:
+        if win32event.WaitForSingleObject(mutex, 0) not in (0, 128):
+            raise ValueError("Outra configuração do agente está em andamento.")
+        try:
+            notify("Verificando a integridade e o editor do MSI.")
+            verificar_assinatura_msi(msi, checksum)
+            if service_status() is None:
+                notify("Instalando o serviço do GLPI Agent.")
+                result = subprocess.run([str(SYSTEM32 / "msiexec.exe"), "/i", str(msi), "/qn", "/norestart",
+                                         "EXECMODE=1", "RUNNOW=0", "NO_HTTPD=1", "NO_SSL_CHECK=0",
+                                         "ADD_FIREWALL_EXCEPTION=0", "AGENTMONITOR=1",
+                                         "AGENTMONITOR_NEWTICKET_SCREENSHOT=0"],
+                                        creationflags=subprocess.CREATE_NO_WINDOW)
+                if result.returncode not in (0, 3010):
+                    raise ValueError(f"O MSI retornou o código {result.returncode}.")
+                if result.returncode == 3010:
+                    notify("O MSI solicitou reinicialização do Windows.")
+            # O serviço MSI oficial x64 usa LocalSystem. Não alterar ACL de conta customizada.
+            scm = win32service.OpenSCManager(None, None, win32service.SC_MANAGER_CONNECT)
+            try:
+                svc = win32service.OpenService(scm, SERVICE, win32service.SERVICE_QUERY_CONFIG)
+                try:
+                    account = win32service.QueryServiceConfig(svc)[7]
+                finally:
+                    win32service.CloseServiceHandle(svc)
+            finally:
+                win32service.CloseServiceHandle(scm)
+            if account.lower() not in ("localsystem", r"nt authority\system"):
+                raise ValueError("Conta de serviço personalizada. Solicite configuração das permissões à Infra.")
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, KEY, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY):
+                pass  # Verificar a instalação x64 antes de interromper o serviço.
+            was_running = service_status() != win32service.SERVICE_STOPPED
+            if was_running:
+                if service_status() != win32service.SERVICE_STOP_PENDING:
+                    win32serviceutil.StopService(SERVICE)
+                win32serviceutil.WaitForServiceStatus(SERVICE, win32service.SERVICE_STOPPED, 60)
+            try:
+                configure_registry(settings)
+            except Exception:
+                if was_running:
+                    win32serviceutil.StartService(SERVICE)
+                raise
+            try:
+                submit_initial_inventory(notify)
+            finally:
+                win32serviceutil.StartService(SERVICE)
+            win32serviceutil.WaitForServiceStatus(SERVICE, win32service.SERVICE_RUNNING, 60)
+            notify(f"Serviço em execução com a etiqueta {settings['tag']}. Confira o horário do inventário e a entidade no GLPI.")
+        finally:
+            win32event.ReleaseMutex(mutex)
+    finally:
+        mutex.Close()
+

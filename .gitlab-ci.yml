@@ -1,0 +1,12 @@
+# Alternativa para o GitLab interno. O projeto GitHub usa .github/workflows/release.yml.
+build-exe:
+  tags: [windows]
+  rules:
+    - if: $CI_COMMIT_TAG
+  script:
+    - python -m pip install -r requirements-windows.txt
+    - .\build.ps1
+    - Compress-Archive dist\InstaladorGLPI\* InstaladorGLPI-Windows-x64.zip
+  artifacts:
+    paths: [InstaladorGLPI-Windows-x64.zip]
+
