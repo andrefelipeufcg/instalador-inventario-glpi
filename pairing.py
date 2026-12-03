@@ -31,8 +31,10 @@ def obtain_config(portal, notify, cancelled, on_code=None):
         with client.open(req, timeout=12) as response:
             return response.status, json.loads(response.read(16384))
 
+    claiming = False
     try:
         _, pending = post("/api/requests", {"machine": socket.gethostname()})
+        claiming = True
         if on_code:
             on_code(pending['code'], portal, socket.gethostname())
         else:
@@ -48,7 +50,7 @@ def obtain_config(portal, notify, cancelled, on_code=None):
             if status != 202:
                 raise ValueError("Resposta inesperada do portal.")
     except HTTPError as exc:
-        if exc.code in (403, 410):
+        if claiming and exc.code in (403, 410):
             raise ValueError("Solicitação expirada, consumida ou sem permissão. Inicie novamente.") from None
         raise ValueError(f"O portal respondeu HTTP {exc.code}. Confira a configuração com a equipe.") from None
     except (URLError, OSError) as exc:

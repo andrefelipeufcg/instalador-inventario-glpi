@@ -3,8 +3,8 @@ import sys
 from urllib.parse import quote
 from PyQt5.QtCore import Qt, QThread, QTimer, QUrl, pyqtSignal
 from PyQt5.QtGui import QDesktopServices, QFont
-from PyQt5.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, QLineEdit, QPushButton, QRadioButton,
-                             QStackedWidget, QVBoxLayout, QWidget)
+from PyQt5.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
+                             QRadioButton, QStackedWidget, QVBoxLayout, QWidget)
 
 from config_manager import public_config
 from glpi_installer import install_agent
@@ -138,9 +138,6 @@ class MainWindow(QWidget):
         self.start.setEnabled(True)
 
     def begin(self):
-        if not ctypes.windll.shell32.IsUserAnAdmin():
-            self.status.setText("Execute o instalador como administrador.")
-            return
         self.start.setEnabled(False)
         self.status.setText("Solicitando autorização ao portal…")
         self.thread.start()
@@ -154,8 +151,23 @@ class MainWindow(QWidget):
             event.accept()
 
 
+def require_administrator():
+    """Encerra com aviso de botão único quando não está elevado; devolve True se pode continuar."""
+    if ctypes.windll.shell32.IsUserAnAdmin():
+        return True
+    box = QMessageBox(QMessageBox.Critical, "Instalador de inventário · UFCG",
+                      "Este instalador precisa ser executado como administrador.\n\n"
+                      "Feche esta janela, clique com o botão direito no executável e escolha "
+                      "\"Executar como administrador\".", QMessageBox.NoButton)
+    box.addButton("Fechar", QMessageBox.AcceptRole)
+    box.exec_()
+    return False
+
+
 if __name__ == "__main__":
     app = QApplication(sys.argv)
+    if not require_administrator():
+        sys.exit(1)
     window = MainWindow()
     window.show()
     sys.exit(app.exec_())
