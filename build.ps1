@@ -3,8 +3,8 @@ $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $uri = $null
 if (![Uri]::TryCreate($Portal, 'Absolute', [ref]$uri) -or $uri.Scheme -ne 'https' -or
-    $uri.UserInfo -or $uri.Query -or $uri.Fragment -or $uri.AbsolutePath -ne '/') {
-    throw 'Informe a origem HTTPS pública do portal, sem caminho, usuário ou parâmetros.'
+    $uri.UserInfo -or $uri.Query -or $uri.Fragment -or $uri.AbsolutePath -notmatch '^(/[A-Za-z0-9._~-]+)*/?$') {
+    throw 'Informe a URL HTTPS pública do portal (origem, ou origem mais o caminho do plugin), sem usuário ou parâmetros.'
 }
 $version = '1.21'
 $name = "GLPI-Agent-$version-x64.msi"
@@ -18,7 +18,7 @@ if (!(Test-Path -LiteralPath $msi)) {
     Move-Item -LiteralPath $temp -Destination $msi -Force
 }
 if ((Get-FileHash $msi).Hash -ne $expected) { throw 'MSI diferente da versão homologada para este build.' }
-@{portal=$uri.GetLeftPart('Authority'); msi=$name; sha256=$expected} | ConvertTo-Json | Set-Content -Encoding Ascii build/public.json
+@{portal=$uri.GetLeftPart('Path').TrimEnd('/'); msi=$name; sha256=$expected} | ConvertTo-Json | Set-Content -Encoding Ascii build/public.json
 if ($PrepareOnly) { return }
 python -m PyInstaller --clean --noconfirm InstaladorGLPI.spec
 if ($LASTEXITCODE) { throw 'PyInstaller falhou.' }

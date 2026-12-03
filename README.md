@@ -84,7 +84,7 @@ Clique em instalar. A janela oferece dois caminhos: **Abrir o portal neste compu
 ## 3. Gerar e distribuir o instalador pelo GitHub
 
 1. Suba o código revisado para o repositório GitHub, **incluindo** `.gitignore` e `.github/workflows/release.yml`. Confira com `git status --short` e `git check-ignore configsCentros.json` antes do commit. O JSON local legado não participa do build.
-2. Em **Settings → Secrets and variables → Actions → Variables**, crie a variável de repositório `PROVISIONING_URL` com a origem HTTPS real do portal. Exemplo de formato: `https://provisionamento.example.invalid`. Nesta configuração do Actions só entra o endereço público.
+2. Em **Settings → Secrets and variables → Actions → Variables**, crie a variável de repositório `PROVISIONING_URL` com a origem HTTPS real do portal. Exemplo de formato: `https://provisionamento.example.invalid`. Se o portal for o plugin `instaladorinventario` do GLPI, use a URL do plugin: `https://glpi.example.invalid/plugins/instaladorinventario`. Nesta configuração do Actions só entra o endereço público.
 3. Depois que o workflow estiver no branch padrão, em **Actions → Instalador Windows → Run workflow**, execute uma compilação de teste. Baixe o artefato da execução para homologar. A publicação automática acontece quando você enviar uma tag começando por `v` para o commit aprovado, por exemplo:
 
 ```sh

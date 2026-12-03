@@ -108,6 +108,7 @@ def create_app():
         session.update(sub=user["sub"], csrf=secrets.token_urlsafe(32))
         return redirect(url_for("home", codigo=clean_code(next_code) or None))
 
+    @app.get("/approve")  # mesmo caminho do plugin GLPI, para o instalador servir aos dois
     @app.get("/")
     def home():
         code = clean_code(request.args.get("codigo"))
