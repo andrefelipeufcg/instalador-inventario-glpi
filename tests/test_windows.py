@@ -34,6 +34,31 @@ class WindowsTests(unittest.TestCase):
         self.assertEqual(pairs["oauth-client-secret"], self.config["client_secret"])
         self.assertEqual(pairs["no-ssl-check"], "0")
 
+    def test_inventory_timeout_reports_progress_and_stops_agent(self):
+        messages = []
+        with patch.object(Path, "is_file", return_value=True), patch.object(installer.subprocess, "Popen") as popen:
+            agent = popen.return_value.__enter__.return_value
+            agent.wait.side_effect = installer.subprocess.TimeoutExpired("agent", 15)
+            agent.poll.return_value = None
+            installer.submit_initial_inventory(messages.append)
+
+        self.assertEqual(sum(call.kwargs["timeout"] for call in agent.wait.call_args_list), installer.INVENTORY_TIMEOUT)
+        self.assertIn("Aguardando o agente", " ".join(messages))
+        self.assertIn("Tempo limite", messages[-1])
+        agent.kill.assert_called_once_with()
+        self.assertEqual(Path(popen.call_args.args[0][0]).name, "glpi-agent.exe")
+
+    def test_inventory_exit_does_not_confirm_receipt(self):
+        for code, expected in ((0, "Confirme no GLPI"), (1, "código 1")):
+            with self.subTest(code=code), patch.object(Path, "is_file", return_value=True), patch.object(installer.subprocess, "Popen") as popen:
+                messages = []
+                agent = popen.return_value.__enter__.return_value
+                agent.wait.return_value = code
+                agent.poll.return_value = code
+                installer.submit_initial_inventory(messages.append)
+                self.assertIn(expected, messages[-1])
+                agent.kill.assert_not_called()
+
     def test_real_transaction_on_disposable_user_key(self):
         import winreg
         name = "Software\\UFCG-GLPI-Test-" + uuid.uuid4().hex

@@ -1,10 +1,11 @@
 import ctypes
 import sys
+from time import strftime
 from urllib.parse import quote
 from PyQt5.QtCore import Qt, QThread, QTimer, QUrl, pyqtSignal
 from PyQt5.QtGui import QDesktopServices, QFont
 from PyQt5.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
-                             QRadioButton, QStackedWidget, QVBoxLayout, QWidget)
+                             QPlainTextEdit, QRadioButton, QStackedWidget, QVBoxLayout, QWidget)
 
 from config_manager import public_config
 from glpi_installer import install_agent
@@ -14,6 +15,7 @@ from pairing import obtain_config
 class InstallThread(QThread):
     message = pyqtSignal(str)
     code = pyqtSignal(str, str, str)
+    authorized = pyqtSignal()
     def run(self):
         try:
             portal, msi, checksum = public_config()
@@ -21,6 +23,7 @@ class InstallThread(QThread):
                 raise ValueError("MSI ausente. Extraia todo o ZIP oficial.")
             config = obtain_config(portal, self.message.emit, self.isInterruptionRequested, self.code.emit)
             if not self.isInterruptionRequested():
+                self.authorized.emit()
                 install_agent(msi, checksum, config, self.message.emit)
         except ValueError as exc:
             self.message.emit(str(exc))
@@ -99,11 +102,32 @@ class MainWindow(QWidget):
 
         self.steps.hide()
         layout.addWidget(self.steps)
+        self.log_panel = QWidget()
+        log_layout = QVBoxLayout(self.log_panel)
+        log_layout.setContentsMargins(0, 0, 0, 0)
+        log_header = QHBoxLayout()
+        log_header.addWidget(QLabel("Log de execução"))
+        log_header.addStretch()
+        copy_log = QPushButton("Copiar log")
+        copy_log.clicked.connect(lambda: QApplication.clipboard().setText(self.log.toPlainText()))
+        log_header.addWidget(copy_log)
+        log_layout.addLayout(log_header)
+        self.log = QPlainTextEdit(readOnly=True)
+        self.log.setFont(QFont("Consolas", 10))
+        self.log.setMinimumHeight(150)
+        log_layout.addWidget(self.log)
+        self.log_panel.hide()
+        layout.addWidget(self.log_panel, 1)
         self.start = QPushButton("Instalar ou reconfigurar agente")
         layout.addWidget(self.start)
+        self.exit_button = QPushButton("Sair")
+        self.exit_button.clicked.connect(self.close)
+        self.exit_button.hide()
+        layout.addWidget(self.exit_button)
         self.thread = InstallThread()
-        self.thread.message.connect(self.status.setText)
+        self.thread.message.connect(self.show_message)
         self.thread.code.connect(self.show_code)
+        self.thread.authorized.connect(self.show_installation_log)
         self.thread.finished.connect(self.finish)
         self.start.clicked.connect(self.begin)
 
@@ -133,11 +157,32 @@ class MainWindow(QWidget):
         self.copy.setText("Copiado!")
         QTimer.singleShot(2000, lambda: self.copy.setText("Copiar código"))
 
+    def show_installation_log(self):
+        self.steps.hide()
+        self.code_field.clear()
+        self.status.setText("Autorização recebida. Acompanhe a execução no log.")
+        self.log_panel.show()
+        self.show_message("Autorização recebida do portal.")
+
+    def show_message(self, message):
+        if self.log_panel.isHidden():
+            self.status.setText(message)
+        else:
+            self.log.appendPlainText(f"[{strftime('%H:%M:%S')}] {message}")
+            self.log.verticalScrollBar().setValue(self.log.verticalScrollBar().maximum())
+
     def finish(self):
         self.steps.hide()
-        self.start.setEnabled(True)
+        if not self.log_panel.isHidden():
+            self.status.setText("Execução encerrada. Confira o resultado no log.")
+            self.start.hide()
+            self.exit_button.show()
+        else:
+            self.start.setEnabled(True)
 
     def begin(self):
+        self.log_panel.hide()
+        self.log.clear()
         self.start.setEnabled(False)
         self.status.setText("Solicitando autorização ao portal…")
         self.thread.start()
@@ -145,7 +190,7 @@ class MainWindow(QWidget):
     def closeEvent(self, event):
         if self.thread.isRunning():
             self.thread.requestInterruption()
-            self.status.setText("Aguarde o encerramento da operação antes de fechar.")
+            self.show_message("Aguarde o encerramento da operação antes de fechar.")
             event.ignore()
         else:
             event.accept()

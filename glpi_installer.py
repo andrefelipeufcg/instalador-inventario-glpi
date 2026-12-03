@@ -20,6 +20,8 @@ from win32com.shell import shell, shellcon
 SYSTEM32 = Path(os.environ["SystemRoot"]) / "System32"
 SERVICE = "glpi-agent"
 KEY = r"SOFTWARE\GLPI-Agent"
+INVENTORY_TIMEOUT = 120
+INVENTORY_PROGRESS_INTERVAL = 15
 
 
 def verificar_assinatura_msi(msi, expected):
@@ -84,18 +86,39 @@ def service_status():
 def submit_initial_inventory(notify):
     program_files = Path(shell.SHGetFolderPath(0, shellcon.CSIDL_PROGRAM_FILES, 0, 0))
     agent_dir = program_files / "GLPI-Agent"
-    if not (agent_dir / "glpi-agent.bat").is_file():
-        notify("Primeiro envio pendente pelo serviço. Confira o horário no GLPI.")
+    bin_dir = agent_dir / "perl" / "bin"
+    launcher, script = bin_dir / "glpi-agent.exe", bin_dir / "glpi-agent"
+    if not launcher.is_file() or not script.is_file():
+        notify("Execução imediata indisponível. O serviço tentará enviar no próximo ciclo.")
         return
-    notify("Solicitando o primeiro inventário ao agente.")
+    notify(f"Executando o inventário agora (limite de {INVENTORY_TIMEOUT} segundos).")
     try:
-        result = subprocess.run([str(SYSTEM32 / "cmd.exe"), "/d", "/c", "glpi-agent.bat", "--force"],
-                                cwd=agent_dir, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                creationflags=subprocess.CREATE_NO_WINDOW, timeout=180)
-        if result.returncode:
-            notify("Primeira execução pendente. O serviço continuará agendando inventários.")
-    except (OSError, subprocess.TimeoutExpired):
-        notify("Primeira execução não confirmada. Confira o agente e o recebimento no GLPI.")
+        # Usar o executável do BAT diretamente para encerrar o agente, não apenas o shell.
+        with subprocess.Popen([str(launcher), str(script), "--force"], cwd=agent_dir,
+                              env={**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              creationflags=subprocess.CREATE_NO_WINDOW) as agent:
+            try:
+                elapsed = 0
+                while elapsed < INVENTORY_TIMEOUT:
+                    interval = min(INVENTORY_PROGRESS_INTERVAL, INVENTORY_TIMEOUT - elapsed)
+                    try:
+                        exit_code = agent.wait(timeout=interval)
+                        if exit_code:
+                            notify(f"O agente encerrou com código {exit_code}. Confira o log do GLPI Agent.")
+                        else:
+                            notify("O agente terminou a execução. Confirme no GLPI se o inventário foi recebido.")
+                        return
+                    except subprocess.TimeoutExpired:
+                        elapsed += interval
+                        if elapsed < INVENTORY_TIMEOUT:
+                            notify(f"Aguardando o agente: {elapsed} de {INVENTORY_TIMEOUT} segundos.")
+                notify("Tempo limite atingido. A tentativa imediata será encerrada; o serviço tentará no próximo ciclo.")
+            finally:
+                if agent.poll() is None:
+                    agent.kill()
+    except OSError:
+        notify("Não foi possível executar o inventário imediato. Confira o log do GLPI Agent.")
 
 
 def install_agent(msi, checksum, config, notify):
@@ -118,6 +141,8 @@ def install_agent(msi, checksum, config, notify):
                     raise ValueError(f"O MSI retornou o código {result.returncode}.")
                 if result.returncode == 3010:
                     notify("O MSI solicitou reinicialização do Windows.")
+            else:
+                notify("GLPI Agent já instalado. A configuração existente será atualizada.")
             # O serviço MSI oficial x64 usa LocalSystem. Não alterar ACL de conta customizada.
             scm = win32service.OpenSCManager(None, None, win32service.SC_MANAGER_CONNECT)
             try:
@@ -134,10 +159,12 @@ def install_agent(msi, checksum, config, notify):
                 pass  # Verificar a instalação x64 antes de interromper o serviço.
             was_running = service_status() != win32service.SERVICE_STOPPED
             if was_running:
+                notify("Parando o serviço para aplicar a configuração.")
                 if service_status() != win32service.SERVICE_STOP_PENDING:
                     win32serviceutil.StopService(SERVICE)
                 win32serviceutil.WaitForServiceStatus(SERVICE, win32service.SERVICE_STOPPED, 60)
             try:
+                notify("Aplicando a configuração autorizada ao agente.")
                 configure_registry(settings)
             except Exception:
                 if was_running:
@@ -146,6 +173,7 @@ def install_agent(msi, checksum, config, notify):
             try:
                 submit_initial_inventory(notify)
             finally:
+                notify("Iniciando o serviço para manter os inventários agendados.")
                 win32serviceutil.StartService(SERVICE)
             win32serviceutil.WaitForServiceStatus(SERVICE, win32service.SERVICE_RUNNING, 60)
             notify(f"Serviço em execução com a etiqueta {settings['tag']}. Confira o horário do inventário e a entidade no GLPI.")
