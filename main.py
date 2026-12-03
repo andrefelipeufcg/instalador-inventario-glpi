@@ -118,7 +118,7 @@ class MainWindow(QWidget):
     def show_code(self, code, portal, machine):
         self.portal_url = portal
         self.status.setText("Para autorizar a instalação, escolha onde abrir o portal de autorização:")
-        self.address.setText(f"{portal}/approve")
+        self.address.setText(f"{portal}/aprove")
         self.instructions.setText(f"Entre com sua conta institucional e informe o código abaixo. Confira se o computador exibido é {machine}.")
         self.code_field.setText(code)
         self.copy.setText("Copiar código")
@@ -126,7 +126,7 @@ class MainWindow(QWidget):
         self.steps.show()
 
     def open_in_browser(self):
-        QDesktopServices.openUrl(QUrl(f"{self.portal_url}/approve?codigo={quote(self.code_field.text())}"))
+        QDesktopServices.openUrl(QUrl(f"{self.portal_url}/aprove?codigo={quote(self.code_field.text())}"))
 
     def copy_code(self):
         QApplication.clipboard().setText(self.code_field.text())

@@ -51,8 +51,8 @@ class PairingTests(unittest.TestCase):
         self.assertNotIn("secret", res.get_data(as_text=True))
         return res.json
 
-    def approve(self, pair, tag):
-        return self.post("/approve", data={"csrf": "fixture", "code": pair["code"].replace("-", ""), "destination": tag})
+    def aprove(self, pair, tag):
+        return self.post("/aprove", data={"csrf": "fixture", "code": pair["code"].replace("-", ""), "destination": tag})
 
     def review(self, pair, **extra):
         return self.post("/review", data={"code": pair["code"], "csrf": "fixture", **extra})
@@ -69,7 +69,7 @@ class PairingTests(unittest.TestCase):
             self.assertEqual(self.claim(pair).status_code, 202)
             review = self.post("/review", data={"code": pair["code"], "csrf": "fixture"})
             self.assertIn("PC-012", review.get_data(as_text=True))
-            self.assertEqual(self.approve(pair, tag).status_code, 200)
+            self.assertEqual(self.aprove(pair, tag).status_code, 200)
             res = self.claim(pair)
             self.assertEqual((res.json["tag"], res.json["client_secret"]), (tag, secret))
             self.assertEqual(res.headers["Cache-Control"], "no-store")
@@ -77,8 +77,8 @@ class PairingTests(unittest.TestCase):
 
     def test_permission_csrf_and_wrong_device(self):
         pair = self.pair()
-        self.assertEqual(self.approve(pair, "CFP").status_code, 403)
-        self.assertEqual(self.post("/approve", data={"code": pair["code"], "destination": "STI-AA"}).status_code, 403)
+        self.assertEqual(self.aprove(pair, "CFP").status_code, 403)
+        self.assertEqual(self.post("/aprove", data={"code": pair["code"], "destination": "STI-AA"}).status_code, 403)
         self.assertEqual(self.claim({"device": pair["code"]}).status_code, 401)
         self.assertEqual(self.claim({"device": "a" * 43}).status_code, 410)
         self.assertEqual(self.claim(pair).status_code, 202)
@@ -97,17 +97,17 @@ class PairingTests(unittest.TestCase):
         pair = self.pair()
         with closing(sqlite3.connect(self.folder / "db")) as conn, conn:
             conn.execute("UPDATE requests SET expires=0")
-        self.assertEqual(self.approve(pair, "STI-AB").status_code, 409)
+        self.assertEqual(self.aprove(pair, "STI-AB").status_code, 409)
         self.assertEqual(self.claim(pair).status_code, 410)
         pair = self.pair()
-        self.approve(pair, "STI-AB")
+        self.aprove(pair, "STI-AB")
         self.policy["technicians"].clear()
         (self.folder / "policy").write_text(json.dumps(self.policy))
         self.assertEqual(self.claim(pair).status_code, 403)
 
     def test_single_claim_under_concurrency_and_recoverable_missing_secret(self):
         pair = self.pair()
-        self.approve(pair, "STI-AB")
+        self.aprove(pair, "STI-AB")
         key = self.folder / "sti-ab.json"
         original = key.read_bytes()
         key.unlink()
@@ -133,11 +133,11 @@ class PairingTests(unittest.TestCase):
 
     def test_area_name_is_not_a_destination_and_blocks_are_isolated(self):
         pair = self.pair()
-        self.assertEqual(self.approve(pair, "STI").status_code, 403)
+        self.assertEqual(self.aprove(pair, "STI").status_code, 403)
         self.policy["technicians"]["tech"] = ["STI-AA"]
         (self.folder / "policy").write_text(json.dumps(self.policy))
-        self.assertEqual(self.approve(pair, "STI-AB").status_code, 403)
-        self.assertEqual(self.approve(pair, "STI-AA").status_code, 200)
+        self.assertEqual(self.aprove(pair, "STI-AB").status_code, 403)
+        self.assertEqual(self.aprove(pair, "STI-AA").status_code, 200)
         self.assertEqual(self.claim(pair).json["client_secret"], "fake-sti-aa")
 
     def test_legacy_flat_destinations_still_work(self):
@@ -145,16 +145,18 @@ class PairingTests(unittest.TestCase):
         self.policy["technicians"]["tech"] = ["CFP"]
         (self.folder / "policy").write_text(json.dumps(self.policy))
         pair = self.pair()
-        self.assertEqual(self.approve(pair, "CFP").status_code, 200)
+        self.assertEqual(self.aprove(pair, "CFP").status_code, 200)
         self.assertEqual(self.claim(pair).json["client_secret"], "fake-cfp")
 
 
     def test_link_with_code_opens_area_selection_without_changing_state(self):
         pair = self.pair()
         code = pair["code"]
-        page = self.client.get("/?codigo=" + code, base_url=ORIGIN).get_data(as_text=True)
-        self.assertIn("PC-012", page)
-        self.assertIn('name="area"', page)
+        for path in ("/aprove", "/"):
+            with self.subTest(path=path):
+                page = self.client.get(path, query_string={"codigo": code}, base_url=ORIGIN).get_data(as_text=True)
+                self.assertIn("PC-012", page)
+                self.assertIn('name="area"', page)
         self.assertEqual(self.claim(pair).status_code, 202)
         bad = self.client.get("/?codigo=<script>", base_url=ORIGIN)
         self.assertEqual(bad.status_code, 200)

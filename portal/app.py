@@ -108,7 +108,7 @@ def create_app():
         session.update(sub=user["sub"], csrf=secrets.token_urlsafe(32))
         return redirect(url_for("home", codigo=clean_code(next_code) or None))
 
-    @app.get("/approve")  # mesmo caminho do plugin GLPI, para o instalador servir aos dois
+    @app.get("/aprove")
     @app.get("/")
     def home():
         code = clean_code(request.args.get("codigo"))
@@ -140,8 +140,8 @@ def create_app():
             abort(403)
         return pending_view(choices, request.form.get("code", ""), request.form.get("area"))
 
-    @app.post("/approve")
-    def approve():
+    @app.post("/aprove")
+    def aprove():
         validate_form()
         choices = permissions(session.get("sub"))
         tag = request.form.get("destination", "")

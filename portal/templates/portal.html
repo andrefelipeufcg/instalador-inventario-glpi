@@ -18,7 +18,7 @@
 <button>Continuar</button></form>
 {% else %}
 <p>Área responsável: {{ areas[area] }}</p>
-<form method="post" action="/approve"><input type="hidden" name="csrf" value="{{ session.csrf }}">
+<form method="post" action="{{ url_for('aprove') }}"><input type="hidden" name="csrf" value="{{ session.csrf }}">
 <input type="hidden" name="code" value="{{ pending.code }}">
 {% if area in leaves %}
 <input type="hidden" name="destination" value="{{ area }}">
