@@ -1,11 +1,64 @@
 {
   "destinations": {
-    "STI-SEPLAN": {"label": "SEPLAN · Bloco AA · STI", "credential": "sti"},
-    "STI-PRGAF": {"label": "PRGAF · Bloco AA · STI", "credential": "sti"},
-    "CFP-TESTE": {"label": "CFP · Homologação", "credential": "cfp"}
+    "STI": {
+      "label": "STI",
+      "blocks": {
+        "STI-AA": {
+          "label": "Bloco AA",
+          "credential": "sti-aa"
+        },
+        "STI-AB": {
+          "label": "Bloco AB",
+          "credential": "sti-ab"
+        },
+        "STI-AC": {
+          "label": "Bloco AC",
+          "credential": "sti-ac"
+        },
+        "STI-BA": {
+          "label": "Bloco BA",
+          "credential": "sti-ba"
+        },
+        "STI-BB": {
+          "label": "Bloco BB",
+          "credential": "sti-bb"
+        },
+        "STI-BQ": {
+          "label": "Bloco BQ",
+          "credential": "sti-bq"
+        }
+      }
+    },
+    "CH": {
+      "label": "CH",
+      "credential": "ch"
+    },
+    "CES": {
+      "label": "CES",
+      "credential": "ces"
+    },
+    "CFP": {
+      "label": "CFP",
+      "credential": "cfp"
+    }
   },
   "technicians": {
-    "SUB_GOOGLE_DO_TECNICO_STI": ["STI-SEPLAN", "STI-PRGAF"],
-    "SUB_GOOGLE_DO_TECNICO_CFP": ["CFP-TESTE"]
+    "SUB_GOOGLE_DO_TECNICO_STI": [
+      "STI-AA",
+      "STI-AB",
+      "STI-AC",
+      "STI-BA",
+      "STI-BB",
+      "STI-BQ"
+    ],
+    "SUB_GOOGLE_DO_TECNICO_CH": [
+      "CH"
+    ],
+    "SUB_GOOGLE_DO_TECNICO_CES": [
+      "CES"
+    ],
+    "SUB_GOOGLE_DO_TECNICO_CFP": [
+      "CFP"
+    ]
   }
 }

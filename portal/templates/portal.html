@@ -1,19 +1,32 @@
 <!doctype html>
 <html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Autorizar inventário</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='portal.css') }}">
 <main><h1>Autorizar instalação do GLPI Agent</h1>
 {% if message %}<p role="status">{{ message }}</p>{% endif %}
 {% if not session.sub %}
-<p><a href="{{ url_for('login') }}">Entrar com Google institucional</a></p>
+<p><a href="{{ url_for('login', codigo=(code or none)) }}">Entrar com Google institucional</a></p>
 {% elif not destinations %}
 <p>Solicite acesso à equipe que administra o inventário. Seu identificador Google é <code>{{ session.sub }}</code>.</p>
 {% elif pending %}
-<p>Confira se o código <strong>{{ pending.code }}</strong> e o computador <strong>{{ pending.machine }}</strong> correspondem à instalação que você iniciou.</p>
+<p>Confira se o código <strong>{{ pending.code }}</strong> e o computador <strong>{{ pending.machine }}</strong> correspondem à instalação que você iniciou. Autorize somente se você está instalando este computador.</p>
+{% if area is none %}
+<form method="post" action="/review"><input type="hidden" name="csrf" value="{{ session.csrf }}">
+<input type="hidden" name="code" value="{{ pending.code }}">
+<label>Área responsável <select required name="area"><option value="">Selecione a área</option>
+{% for key, label in areas.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label>
+<button>Continuar</button></form>
+{% else %}
+<p>Área responsável: {{ areas[area] }}</p>
 <form method="post" action="/approve"><input type="hidden" name="csrf" value="{{ session.csrf }}">
 <input type="hidden" name="code" value="{{ pending.code }}">
-<label>Destino <select required name="destination"><option value="">Escolha o setor</option>
-{% for tag, item in destinations.items() %}<option value="{{ tag }}">{{ item.label }}</option>{% endfor %}
-</select></label><button>Autorizar instalação</button></form>
+{% if area in leaves %}
+<input type="hidden" name="destination" value="{{ area }}">
+{% else %}
+<label>Bloco físico <select required name="destination"><option value="">Selecione o bloco</option>
+{% for tag, item in leaves.items() %}<option value="{{ tag }}">{{ item.label }}</option>{% endfor %}</select></label>
+{% endif %}
+<button>Autorizar instalação</button></form>{% endif %}
 {% else %}
 <form method="post" action="/review"><input type="hidden" name="csrf" value="{{ session.csrf }}">
 <label>Código exibido no instalador <input required name="code" maxlength="11" autocomplete="off"></label>

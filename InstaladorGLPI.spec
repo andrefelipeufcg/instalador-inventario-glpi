@@ -14,7 +14,7 @@ a = Analysis(
     ['main.py'],
     pathex=[str(root / 'build')],
     binaries=[],
-    datas=[(str(root / 'bats' / msi), 'bats')],
+    datas=[(str(root / 'files' / msi), 'files')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

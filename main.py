@@ -1,7 +1,10 @@
 import ctypes
 import sys
-from PyQt5.QtCore import Qt, QThread, pyqtSignal
-from PyQt5.QtWidgets import QApplication, QLabel, QPushButton, QVBoxLayout, QWidget
+from urllib.parse import quote
+from PyQt5.QtCore import Qt, QThread, QTimer, QUrl, pyqtSignal
+from PyQt5.QtGui import QDesktopServices, QFont
+from PyQt5.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, QLineEdit, QPushButton, QRadioButton,
+                             QStackedWidget, QVBoxLayout, QWidget)
 
 from config_manager import public_config
 from glpi_installer import install_agent
@@ -10,12 +13,13 @@ from pairing import obtain_config
 
 class InstallThread(QThread):
     message = pyqtSignal(str)
+    code = pyqtSignal(str, str, str)
     def run(self):
         try:
             portal, msi, checksum = public_config()
             if not msi.is_file():
                 raise ValueError("MSI ausente. Extraia todo o ZIP oficial.")
-            config = obtain_config(portal, self.message.emit, self.isInterruptionRequested)
+            config = obtain_config(portal, self.message.emit, self.isInterruptionRequested, self.code.emit)
             if not self.isInterruptionRequested():
                 install_agent(msi, checksum, config, self.message.emit)
         except ValueError as exc:
@@ -30,19 +34,108 @@ class MainWindow(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Instalador de inventário · UFCG")
-        self.resize(600, 190)
+        self.resize(600, 340)
         layout = QVBoxLayout(self)
         self.status = QLabel("Inicie a instalação para obter o código de autorização.")
         self.status.setTextFormat(Qt.PlainText)
         self.status.setWordWrap(True)
         self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
         layout.addWidget(self.status)
+        self.open_portal = QPushButton("Abrir o portal de autorização")
+        self.open_portal.setMinimumHeight(38)
+        self.open_portal.clicked.connect(self.open_in_browser)
+        self.address = QLabel()
+        self.address.setTextFormat(Qt.PlainText)
+        self.address.setAlignment(Qt.AlignCenter)
+        self.address.setFont(QFont("Segoe UI", 13, QFont.Bold))
+        self.address.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.instructions = QLabel()
+        self.instructions.setTextFormat(Qt.PlainText)
+        self.instructions.setWordWrap(True)
+        self.code_field = QLineEdit()
+        self.code_field.setReadOnly(True)
+        self.code_field.setAlignment(Qt.AlignCenter)
+        self.code_field.setFont(QFont("Consolas", 20, QFont.Bold))
+        self.copy = QPushButton("Copiar código")
+        self.copy.clicked.connect(self.copy_code)
+        code_row = QHBoxLayout()
+        code_row.addWidget(self.code_field, 1)
+        code_row.addWidget(self.copy)
+
+        self.steps = QStackedWidget()
+        choice = QWidget()
+        choice_layout = QVBoxLayout(choice)
+        self.choice_here = QRadioButton("Opção 1: abrir o portal de autorização neste dispositivo")
+        self.choice_other = QRadioButton("Opção 2: abrir o portal de autorização em outro dispositivo")
+        group = QButtonGroup(self)
+        for button in (self.choice_here, self.choice_other):
+            group.addButton(button)
+            choice_layout.addWidget(button)
+        self.next = QPushButton("Próximo")
+        self.next.setEnabled(False)
+        self.next.clicked.connect(self.go_next)
+        group.buttonToggled.connect(lambda *_: self.next.setEnabled(
+            self.choice_here.isChecked() or self.choice_other.isChecked()))
+        choice_layout.addWidget(self.next)
+        self.steps.addWidget(choice)
+
+        here = QWidget()
+        here_layout = QVBoxLayout(here)
+        here_hint = QLabel("O portal será aberto neste computador, já com o código. Entre com sua conta institucional e confira o nome do computador.")
+        here_hint.setWordWrap(True)
+        here_layout.addWidget(here_hint)
+        here_layout.addWidget(self.open_portal)
+        here_layout.addWidget(self.back_button())
+        self.steps.addWidget(here)
+
+        other = QWidget()
+        other_layout = QVBoxLayout(other)
+        other_layout.addWidget(QLabel("Em outro dispositivo, abra o endereço:"))
+        other_layout.addWidget(self.address)
+        other_layout.addWidget(self.instructions)
+        other_layout.addLayout(code_row)
+        other_layout.addWidget(self.back_button())
+        self.steps.addWidget(other)
+
+        self.steps.hide()
+        layout.addWidget(self.steps)
         self.start = QPushButton("Instalar ou reconfigurar agente")
         layout.addWidget(self.start)
         self.thread = InstallThread()
         self.thread.message.connect(self.status.setText)
-        self.thread.finished.connect(lambda: self.start.setEnabled(True))
+        self.thread.code.connect(self.show_code)
+        self.thread.finished.connect(self.finish)
         self.start.clicked.connect(self.begin)
+
+    def back_button(self):
+        button = QPushButton("Voltar")
+        button.clicked.connect(lambda: self.steps.setCurrentIndex(0))
+        return button
+
+    def go_next(self):
+        self.steps.setCurrentIndex(1 if self.choice_here.isChecked() else 2)
+
+    def show_code(self, code, portal, machine):
+        self.portal_url = portal
+        self.status.setText("Para autorizar a instalação, escolha onde abrir o portal de autorização:")
+        self.address.setText(portal)
+        self.instructions.setText(f"Entre com sua conta institucional e informe o código abaixo. Confira se o computador exibido é {machine}.")
+        self.code_field.setText(code)
+        self.copy.setText("Copiar código")
+        self.steps.setCurrentIndex(0)
+        self.steps.show()
+
+    def open_in_browser(self):
+        QDesktopServices.openUrl(QUrl(f"{self.portal_url}/?codigo={quote(self.code_field.text())}"))
+
+    def copy_code(self):
+        QApplication.clipboard().setText(self.code_field.text())
+        self.copy.setText("Copiado!")
+        QTimer.singleShot(2000, lambda: self.copy.setText("Copiar código"))
+
+    def finish(self):
+        self.steps.hide()
+        self.start.setEnabled(True)
 
     def begin(self):
         if not ctypes.windll.shell32.IsUserAnAdmin():

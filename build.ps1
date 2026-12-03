@@ -9,10 +9,10 @@ if (![Uri]::TryCreate($Portal, 'Absolute', [ref]$uri) -or $uri.Scheme -ne 'https
 $version = '1.21'
 $name = "GLPI-Agent-$version-x64.msi"
 $expected = '152bd777abc5a6d0e8a1f163af25c6b8c166f47895d115076b480863a5f0de6c'
-New-Item -ItemType Directory -Path bats,build -Force | Out-Null
-$msi = Join-Path bats $name
+New-Item -ItemType Directory -Path files,build -Force | Out-Null
+$msi = Join-Path files $name
 if (!(Test-Path -LiteralPath $msi)) {
-    $temp = Join-Path bats "$name.download"
+    $temp = Join-Path files "$name.download"
     Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/glpi-project/glpi-agent/releases/download/$version/$name" -OutFile $temp
     if ((Get-FileHash $temp).Hash -ne $expected) { throw 'Hash incorreto no download.' }
     Move-Item -LiteralPath $temp -Destination $msi -Force

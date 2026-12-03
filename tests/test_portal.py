@@ -26,11 +26,13 @@ class PairingTests(unittest.TestCase):
         self.env = self.enterContext(patch.dict(os.environ, env))
         (self.folder / "session-key").write_text("x" * 48)
         (self.folder / "google-client-secret").write_text("fixture")
-        (self.folder / "sti.json").write_text('{"client_id":"sti","client_secret":"fake-sti"}')
-        (self.folder / "cfp.json").write_text('{"client_id":"cfp","client_secret":"fake-cfp"}')
-        self.policy = {"technicians": {"tech": ["STI-SEPLAN", "STI-PRGAF"], "other": ["CFP"]},
-                       "destinations": {tag: {"credential": tag.split("-")[0].lower(), "label": tag}
-                                        for tag in ("STI-SEPLAN", "STI-PRGAF", "CFP")}}
+        for name in ("sti-aa", "sti-ab", "cfp"):
+            (self.folder / f"{name}.json").write_text(json.dumps({"client_id": name, "client_secret": "fake-" + name}))
+        self.policy = {"technicians": {"tech": ["STI-AA", "STI-AB"], "other": ["CFP"]},
+                       "destinations": {"STI": {"label": "STI", "blocks": {
+                           "STI-AA": {"label": "Bloco AA", "credential": "sti-aa"},
+                           "STI-AB": {"label": "Bloco AB", "credential": "sti-ab"}}},
+                           "CFP": {"label": "CFP", "credential": "cfp"}}}
         (self.folder / "policy").write_text(json.dumps(self.policy))
         self.app = create_app()
         self.client = self.app.test_client()
@@ -52,12 +54,15 @@ class PairingTests(unittest.TestCase):
     def approve(self, pair, tag):
         return self.post("/approve", data={"csrf": "fixture", "code": pair["code"].replace("-", ""), "destination": tag})
 
+    def review(self, pair, **extra):
+        return self.post("/review", data={"code": pair["code"], "csrf": "fixture", **extra})
+
     def claim(self, pair):
         return self.app.test_client().post("/api/claim", base_url=ORIGIN,
                                            headers={"Authorization": "Bearer " + pair["device"]})
 
     def test_three_destinations(self):
-        for sub, tag, secret in (("tech", "STI-SEPLAN", "fake-sti"), ("tech", "STI-PRGAF", "fake-sti"),
+        for sub, tag, secret in (("tech", "STI-AA", "fake-sti-aa"), ("tech", "STI-AB", "fake-sti-ab"),
                                  ("other", "CFP", "fake-cfp")):
             self.sign_in(sub)
             pair = self.pair()
@@ -73,7 +78,7 @@ class PairingTests(unittest.TestCase):
     def test_permission_csrf_and_wrong_device(self):
         pair = self.pair()
         self.assertEqual(self.approve(pair, "CFP").status_code, 403)
-        self.assertEqual(self.post("/approve", data={"code": pair["code"], "destination": "STI-SEPLAN"}).status_code, 403)
+        self.assertEqual(self.post("/approve", data={"code": pair["code"], "destination": "STI-AA"}).status_code, 403)
         self.assertEqual(self.claim({"device": pair["code"]}).status_code, 401)
         self.assertEqual(self.claim({"device": "a" * 43}).status_code, 410)
         self.assertEqual(self.claim(pair).status_code, 202)
@@ -92,18 +97,18 @@ class PairingTests(unittest.TestCase):
         pair = self.pair()
         with closing(sqlite3.connect(self.folder / "db")) as conn, conn:
             conn.execute("UPDATE requests SET expires=0")
-        self.assertEqual(self.approve(pair, "STI-PRGAF").status_code, 409)
+        self.assertEqual(self.approve(pair, "STI-AB").status_code, 409)
         self.assertEqual(self.claim(pair).status_code, 410)
         pair = self.pair()
-        self.approve(pair, "STI-PRGAF")
+        self.approve(pair, "STI-AB")
         self.policy["technicians"].clear()
         (self.folder / "policy").write_text(json.dumps(self.policy))
         self.assertEqual(self.claim(pair).status_code, 403)
 
     def test_single_claim_under_concurrency_and_recoverable_missing_secret(self):
         pair = self.pair()
-        self.approve(pair, "STI-PRGAF")
-        key = self.folder / "sti.json"
+        self.approve(pair, "STI-AB")
+        key = self.folder / "sti-ab.json"
         original = key.read_bytes()
         key.unlink()
         self.assertEqual(self.claim(pair).status_code, 503)
@@ -112,3 +117,59 @@ class PairingTests(unittest.TestCase):
             results = list(pool.map(lambda _: self.claim(pair).status_code, range(2)))
         self.assertEqual(sorted(results), [200, 410])
 
+
+
+    def test_area_then_block_selection(self):
+        pair = self.pair()
+        page = self.review(pair).get_data(as_text=True)
+        self.assertIn('name="area"', page)
+        page = self.review(pair, area="STI").get_data(as_text=True)
+        self.assertIn("STI-AA", page)
+        self.assertIn("STI-AB", page)
+        self.assertEqual(self.review(pair, area="CFP").status_code, 403)
+        self.sign_in("other")
+        page = self.review(pair, area="CFP").get_data(as_text=True)
+        self.assertIn('name="destination" value="CFP"', page)
+
+    def test_area_name_is_not_a_destination_and_blocks_are_isolated(self):
+        pair = self.pair()
+        self.assertEqual(self.approve(pair, "STI").status_code, 403)
+        self.policy["technicians"]["tech"] = ["STI-AA"]
+        (self.folder / "policy").write_text(json.dumps(self.policy))
+        self.assertEqual(self.approve(pair, "STI-AB").status_code, 403)
+        self.assertEqual(self.approve(pair, "STI-AA").status_code, 200)
+        self.assertEqual(self.claim(pair).json["client_secret"], "fake-sti-aa")
+
+    def test_legacy_flat_destinations_still_work(self):
+        self.policy["destinations"] = {"CFP": {"label": "CFP", "credential": "cfp"}}
+        self.policy["technicians"]["tech"] = ["CFP"]
+        (self.folder / "policy").write_text(json.dumps(self.policy))
+        pair = self.pair()
+        self.assertEqual(self.approve(pair, "CFP").status_code, 200)
+        self.assertEqual(self.claim(pair).json["client_secret"], "fake-cfp")
+
+
+    def test_link_with_code_opens_area_selection_without_changing_state(self):
+        pair = self.pair()
+        code = pair["code"]
+        page = self.client.get("/?codigo=" + code, base_url=ORIGIN).get_data(as_text=True)
+        self.assertIn("PC-012", page)
+        self.assertIn('name="area"', page)
+        self.assertEqual(self.claim(pair).status_code, 202)
+        bad = self.client.get("/?codigo=<script>", base_url=ORIGIN)
+        self.assertEqual(bad.status_code, 200)
+        self.assertNotIn("PC-012", bad.get_data(as_text=True))
+        unknown = self.client.get("/?codigo=AAAAA-AAAAA", base_url=ORIGIN)
+        self.assertEqual(unknown.status_code, 404)
+
+    def test_signed_out_link_keeps_code_through_login(self):
+        with self.client.session_transaction(base_url=ORIGIN) as session:
+            session.clear()
+        page = self.client.get("/?codigo=ABCDE-FGH23", base_url=ORIGIN).get_data(as_text=True)
+        self.assertIn("/login?codigo=ABCDEFGH23", page)
+        profile = {"sub": "tech", "hd": "example.test", "email_verified": True}
+        self.client.get("/login?codigo=ABCDE-FGH23", base_url=ORIGIN)
+        with patch.object(FlaskOAuth2App, "authorize_access_token", return_value={"userinfo": profile}):
+            response = self.client.get("/callback", base_url=ORIGIN)
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.headers["Location"].endswith("/?codigo=ABCDEFGH23"))

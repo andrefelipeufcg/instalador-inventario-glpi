@@ -11,7 +11,7 @@ if os.name == "nt":
 @unittest.skipUnless(os.name == "nt", "Requer Windows")
 class WindowsTests(unittest.TestCase):
     def setUp(self):
-        self.config = {"tag": "STI-SEPLAN", "server": "https://glpi.example.test/front/inventory.php",
+        self.config = {"tag": "STI-AA", "server": "https://glpi.example.test/front/inventory.php",
                        "client_id": "client", "client_secret": "fake-sensitive"}
 
     def test_invalid_target(self):
@@ -49,6 +49,6 @@ class WindowsTests(unittest.TestCase):
             return open_transacted(root, name, access, transaction)
         with patch.object(installer.win32api, "RegOpenKeyTransacted", side_effect=open_fixture):
             installer.configure_registry(installer.agent_settings(self.config))
-        self.assertEqual(winreg.QueryValueEx(key, "tag")[0], "STI-SEPLAN")
+        self.assertEqual(winreg.QueryValueEx(key, "tag")[0], "STI-AA")
         self.assertEqual(winreg.QueryValueEx(key, "oauth-client-secret")[0], "fake-sensitive")
 

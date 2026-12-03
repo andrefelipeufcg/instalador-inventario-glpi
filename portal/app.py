@@ -24,6 +24,11 @@ def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+def clean_code(value):
+    value = (value or "").upper().replace("-", "").strip()
+    return value if re.fullmatch(r"[A-Z0-9]{10}", value) else ""
+
+
 def create_app():
     app = Flask(__name__)
     app.logger.setLevel(logging.INFO)
@@ -59,10 +64,17 @@ def create_app():
             device_hash TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, machine TEXT NOT NULL,
             expires INTEGER NOT NULL, destination TEXT, technician TEXT)""")
 
-    def permissions():
+    def permissions(subject):
         policy = json.loads(policy_path.read_text(encoding="utf-8-sig"))
-        authorized = policy["technicians"].get(session.get("sub"), [])
-        return {tag: item for tag, item in policy["destinations"].items() if tag in authorized}
+        authorized = set(policy["technicians"].get(subject, []))
+        choices = {}
+        for area, item in policy["destinations"].items():
+            for tag, leaf in item.get("blocks", {area: item}).items():
+                if tag in authorized:
+                    if tag in choices or ("blocks" in item and tag in policy["destinations"]):
+                        raise ValueError("Etiqueta de inventário duplicada na política.")
+                    choices[tag] = {**leaf, "area": area, "area_label": item["label"]}
+        return choices
 
     def validate_form():
         if not session.get("csrf") or not secrets.compare_digest(session["csrf"], request.form.get("csrf", "")):
@@ -77,6 +89,7 @@ def create_app():
 
     @app.get("/login")
     def login():
+        session["next_code"] = clean_code(request.args.get("codigo"))
         return google.authorize_redirect(origin + "/callback", hd=domain, prompt="select_account")
 
     @app.get("/callback")
@@ -87,35 +100,49 @@ def create_app():
             abort(403)
         # Authlib checks the signed ID token, issuer, audience, nonce and expiration.
         user = token.get("userinfo", {})
+        next_code = session.get("next_code")
         session.clear()
         if user.get("hd", "").lower() != domain or user.get("email_verified") is not True or not user.get("sub"):
             abort(403)
         session.permanent = True
         session.update(sub=user["sub"], csrf=secrets.token_urlsafe(32))
-        return redirect(url_for("home"))
+        return redirect(url_for("home", codigo=clean_code(next_code) or None))
 
     @app.get("/")
     def home():
-        return render_template("portal.html", destinations=permissions() if session.get("sub") else {})
+        code = clean_code(request.args.get("codigo"))
+        if not session.get("sub"):
+            return render_template("portal.html", destinations={}, code=code)
+        choices = permissions(session["sub"])
+        if choices and code:
+            return pending_view(choices, code, None)
+        return render_template("portal.html", destinations=choices)
+
+    def pending_view(choices, code, area):
+        with closing(database()) as conn:
+            row = conn.execute("SELECT machine,code FROM requests WHERE code=? AND expires>? AND destination IS NULL",
+                               (clean_code(code), time.time())).fetchone()
+        if row is None:
+            return render_template("portal.html", destinations=choices, message="Código inválido, aprovado ou expirado."), 404
+        areas = {item["area"]: item["area_label"] for item in choices.values()}
+        if area is not None and area not in areas:
+            abort(403)
+        leaves = {tag: item for tag, item in choices.items() if item["area"] == area}
+        return render_template("portal.html", destinations=choices, pending=row,
+                               areas=areas, area=area, leaves=leaves)
 
     @app.post("/review")
     def review():
         validate_form()
-        choices = permissions()
+        choices = permissions(session.get("sub"))
         if not choices:
             abort(403)
-        code = request.form.get("code", "").upper().replace("-", "").strip()
-        with closing(database()) as conn:
-            row = conn.execute("SELECT machine,code FROM requests WHERE code=? AND expires>? AND destination IS NULL",
-                               (code, time.time())).fetchone()
-        if row is None:
-            return render_template("portal.html", destinations=choices, message="Código inválido, aprovado ou expirado."), 404
-        return render_template("portal.html", destinations=choices, pending=row)
+        return pending_view(choices, request.form.get("code", ""), request.form.get("area"))
 
     @app.post("/approve")
     def approve():
         validate_form()
-        choices = permissions()
+        choices = permissions(session.get("sub"))
         tag = request.form.get("destination", "")
         if tag not in choices:
             abort(403)
@@ -160,10 +187,10 @@ def create_app():
             tag = row["destination"]
             if tag is None:
                 return {"status": "pending"}, 202
-            policy = json.loads(policy_path.read_text(encoding="utf-8-sig"))
-            if tag not in policy["technicians"].get(row["technician"], []):
+            choices = permissions(row["technician"])
+            if tag not in choices:
                 abort(403)
-            name = policy["destinations"][tag]["credential"]
+            name = choices[tag]["credential"]
             if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
                 abort(503)
             try:

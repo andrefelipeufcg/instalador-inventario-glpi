@@ -4,7 +4,7 @@ Instalador Windows x64 com autorização pelo Google Workspace. O GitHub Actions
 
 ## 1. Testar o encaminhamento hoje, antes de configurar o portal
 
-1. Na **homologação** do GLPI 11, habilite inventário com autenticação OAuth. Em **Configurar → Clientes OAuth**, crie dois clientes de teste com concessão **Client Credentials** e escopo **inventory**, por exemplo STI e CFP. Guarde os pares no cofre da equipe no momento da criação.
+1. Na **homologação** do GLPI 11, habilite inventário com autenticação OAuth. Em **Configurar → Clientes OAuth**, crie um cliente para cada bloco físico atendido pelo STI e um por setor com gestão própria. Para o teste abaixo, use três pares distintos, com concessão **Client Credentials** e escopo **inventory**. Guarde os pares no cofre da equipe no momento da criação.
 2. Com a equipe do GLPI, crie as entidades, localizações e regras para os destinos da tabela. Escolham onde representar o setor, por exemplo um grupo ou um cadastro patrimonial associado. Um nome de cliente OAuth não atribui entidade automaticamente. Usem a etiqueta de inventário nas regras disponíveis na versão instalada e validem os resultados com o simulador do GLPI.
 3. Em cada uma das três VMs Windows x64, use Python 3.13 x64 e uma cópia do código. Em um PowerShell administrativo, na raiz do repositório, execute:
 
@@ -19,9 +19,9 @@ O modo de piloto prepara o MSI verificado e lê o par de teste no terminal. O se
 
 | Máquina | Par OAuth | Etiqueta | Resultado a conferir |
 | --- | --- | --- | --- |
-| A | STI de teste | STI-SEPLAN | Entidade STI, setor SEPLAN, bloco AA |
-| B | Mesmo par STI | STI-PRGAF | Entidade STI, setor PRGAF, bloco AA |
-| C | CFP de teste | CFP-TESTE | Entidade CFP, localização de teste |
+| A | STI do bloco AA | STI-AA | Entidade STI, localização bloco AA |
+| B | STI do bloco AB | STI-AB | Entidade STI, localização bloco AB |
+| C | CFP de teste | CFP | Entidade CFP |
 
 Use máquinas distintas na **primeira importação**. Se possível, A e B devem estar na mesma sub-rede. Confira horário do envio, entidade, setor, localização e visibilidade com os perfis das duas equipes. Repita em uma máquina já inventariada e confira se o mesmo ativo foi atualizado. Transferência de ativos existentes tem regras próprias. Uma TAG é um dado declarado pela máquina e não constitui prova de identidade para isolamento de segurança entre entidades.
 
@@ -45,8 +45,10 @@ openssl rand -hex 32 > private/secrets/session-key
 | --- | --- |
 | `private/settings.env` | Origem HTTPS do portal, client ID do aplicativo Google, domínio Workspace e URL HTTPS do inventário. |
 | `private/secrets/google-client-secret` | Secret do aplicativo Google, em uma linha. |
-| `private/secrets/sti.json` e `cfp.json` | Em cada arquivo, o par do cliente GLPI correspondente, no formato `{"client_id":"VALOR_DO_GRUPO","client_secret":"SECRET_DO_GRUPO"}`. |
-| `private/policy.json` | Etiquetas, nomes visíveis, referência ao arquivo de credencial e lista de etiquetas permitidas por técnico. Os exemplos SEPLAN e PRGAF referenciam o mesmo arquivo STI. |
+| `private/secrets/*.json` | Um arquivo por cliente GLPI, por exemplo `sti-aa.json`, `sti-ab.json` e `cfp.json`. Formato `{"client_id":"VALOR_DO_GRUPO","client_secret":"SECRET_DO_GRUPO"}`. |
+| `private/policy.json` | Em `destinations.STI.blocks`, cada etiqueta de bloco aponta para sua própria credencial. Setores como CH, CES e CFP têm uma entrada direta. Em `technicians`, liste as etiquetas finais autorizadas para cada pessoa, como `STI-AA` ou `CFP`. |
+
+Ao migrar uma política existente, cadastre os novos pares e ajuste as permissões e regras do GLPI antes de reconfigurar os agentes. Destinos antigos em formato direto continuam aceitos. A seleção no portal e a entrega da nova credencial ocorrem na próxima autorização de cada máquina.
 
 ```sh
 sudo chgrp -R 10001 private
@@ -60,6 +62,24 @@ docker compose --env-file private/settings.env up -d --build
 6. Teste HTTPS e o login com uma conta autorizada, uma conta institucional sem permissão e uma conta pessoal. A primeira deve ver o formulário de código. A segunda deve ver apenas o próprio identificador. A terceira deve ter o acesso recusado.
 
 O SQLite em `portal_state` guarda solicitações temporárias. O código mostrado ao técnico vence em dez minutos. O computador mantém em memória uma segunda chave aleatória privada, e o banco armazena o hash dessa chave. A autorização só pode ser consumida uma vez. Se a conexão cair durante a entrega, comece outra solicitação. A implantação fornecida usa uma instância do portal e um volume SQLite local.
+
+### Teste local do portal, sem Google nem servidor
+
+`portal/dev_local.py` sobe o portal em `https://localhost:8443` com certificado autoassinado e login simulado. Use somente na máquina do desenvolvedor. As credenciais em `private-dev/` são fictícias. Para testar contra o GLPI de homologação, troque os arquivos `private-dev/secrets/*.json` e passe `--glpi-server`.
+
+```powershell
+.\.venv\Scripts\python.exe portal\dev_local.py
+```
+
+Abra `https://localhost:8443/dev-login/dev-sti` (ou `dev-cfp`, `dev-ch`, `dev-ces`) para entrar como técnico. Em outro PowerShell **administrativo**, aponte o instalador para o portal local e confie no certificado apenas nessa sessão:
+
+```powershell
+.\build.ps1 -Portal https://localhost:8443 -PrepareOnly
+$env:SSL_CERT_FILE = "$PWD\private-dev\localhost.crt"
+.\.venv\Scripts\python.exe main.py
+```
+
+Clique em instalar. A janela oferece dois caminhos: **Abrir o portal neste computador** (link já com o código) ou, em outro dispositivo, abrir o endereço do portal e colar o código com o botão **Copiar código**. Para o primeiro caminho no teste local, entre antes em `https://localhost:8443/dev-login/dev-sti` no mesmo navegador, porque o login Google não existe no portal de teste. Depois do teste, refaça o `build.ps1` com o endereço real antes de gerar o EXE. `--reset` recria `private-dev/`.
 
 ## 3. Gerar e distribuir o instalador pelo GitHub
 
