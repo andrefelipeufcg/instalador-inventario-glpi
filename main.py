@@ -70,6 +70,9 @@ class MainWindow(QWidget):
         self.steps = QStackedWidget()
         choice = QWidget()
         choice_layout = QVBoxLayout(choice)
+        choice_hint = QLabel("Para autorizar a instalação, escolha em qual dispositivo você vai acessar o GLPI:")
+        choice_hint.setWordWrap(True)
+        choice_layout.addWidget(choice_hint)
         self.choice_here = QRadioButton("Opção 1: abrir o portal de autorização neste dispositivo")
         self.choice_other = QRadioButton("Opção 2: abrir o portal de autorização em outro dispositivo")
         group = QButtonGroup(self)
@@ -143,7 +146,7 @@ class MainWindow(QWidget):
 
     def show_code(self, code, portal, machine):
         self.portal_url = portal
-        self.status.setText("Para autorizar a instalação, escolha em qual dispositivo você vai acessar o GLPI:")
+        self.status.hide()
         self.here_hint.setText(
             f"No GLPI, acesse Configurar > Instalador do inventário e informe o código {code}, "
             "ou use o botão abaixo para abrir a tela de aprovação com o código preenchido. "
@@ -172,12 +175,14 @@ class MainWindow(QWidget):
         self.steps.hide()
         self.code_field.clear()
         self.status.setText("Autorização recebida. Acompanhe a execução no log.")
+        self.status.show()
         self.log_panel.show()
         self.show_message("Autorização recebida do portal.")
 
     def show_message(self, message):
         if self.log_panel.isHidden():
             self.status.setText(message)
+            self.status.show()
         else:
             self.log.appendPlainText(f"[{strftime('%H:%M:%S')}] {message}")
             self.log.verticalScrollBar().setValue(self.log.verticalScrollBar().maximum())
@@ -189,13 +194,14 @@ class MainWindow(QWidget):
             self.start.hide()
             self.exit_button.show()
         else:
-            self.start.setEnabled(True)
+            self.start.show()
 
     def begin(self):
         self.log_panel.hide()
         self.log.clear()
-        self.start.setEnabled(False)
+        self.start.hide()
         self.status.setText("Solicitando autorização ao portal…")
+        self.status.show()
         self.thread.start()
 
     def closeEvent(self, event):
