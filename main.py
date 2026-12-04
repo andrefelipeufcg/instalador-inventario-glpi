@@ -208,12 +208,39 @@ def require_administrator():
     box.exec_()
     return False
 
+def run_silent():
+    if not ctypes.windll.shell32.IsUserAnAdmin():
+        return 2
 
-if __name__ == "__main__":
+    try:
+        portal, msi, checksum = public_config()
+        if not msi.is_file():
+            return 3
+        config = obtain_config(portal, lambda _: None, lambda: False, lambda *_: None)
+    except (ValueError, OSError, KeyError, ImportError, TypeError):
+        return 3
+
+    try:
+        install_agent(msi, checksum, config, lambda _: None)
+    except Exception:
+        return 4
+    return 0
+
+
+def main():
+    if sys.argv[1:] == ["--silent"]:
+        return run_silent()
+    if "--silent" in sys.argv[1:]:
+        return 1
+
     app = QApplication(sys.argv)
     if not require_administrator():
-        sys.exit(1)
+        return 1
     window = MainWindow()
     window.show()
-    sys.exit(app.exec_())
+    return app.exec_()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
 
