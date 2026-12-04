@@ -10,7 +10,33 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    outputs:
+      channel: ${{ steps.channel.outputs.channel }}
     steps:
+      - name: Selecionar ambiente
+        id: channel
+        shell: pwsh
+        env:
+          PROVISIONING_URL_PROD: ${{ vars.PROVISIONING_URL_PROD }}
+          PROVISIONING_URL_HOM: ${{ vars.PROVISIONING_URL_HOM }}
+        run: |
+          $version = '^v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)'
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            $channel = 'hom'
+          } elseif ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cmatch ($version + '$')) {
+            $channel = 'prod'
+          } elseif ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cmatch ($version + '-hom$')) {
+            $channel = 'hom'
+          } else {
+            throw 'Tag invalida. Use vX.Y.Z para producao ou vX.Y.Z-hom para homologacao.'
+          }
+          $variable = 'PROVISIONING_URL_' + $channel.ToUpperInvariant()
+          $portal = [Environment]::GetEnvironmentVariable($variable)
+          if ([string]::IsNullOrWhiteSpace($portal) -or $portal -match '[\r\n]') {
+            throw "Configure a URL HTTPS em $variable."
+          }
+          "channel=$channel" >> $env:GITHUB_OUTPUT
+          "PROVISIONING_URL=$portal" >> $env:GITHUB_ENV
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -19,8 +45,6 @@ jobs:
       - run: python -m unittest discover -s tests -v
       - name: Gerar e compactar
         shell: pwsh
-        env:
-          PROVISIONING_URL: ${{ vars.PROVISIONING_URL }}
         run: |
           ./build.ps1
           Compress-Archive dist/InstaladorGLPI/* InstaladorGLPI-Windows-x64.zip
@@ -29,7 +53,7 @@ jobs:
           name: instalador
           path: InstaladorGLPI-Windows-x64.zip
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -42,9 +66,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          CHANNEL: ${{ needs.build.outputs.channel }}
         run: |
+          case "$CHANNEL" in
+            prod) release_flags=(--prerelease=false --latest) ;;
+            hom) release_flags=(--prerelease --latest=false) ;;
+            *) echo 'Canal de release invalido.' >&2; exit 1 ;;
+          esac
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" "${release_flags[@]}"
             gh release upload "$TAG" InstaladorGLPI-Windows-x64.zip --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$TAG" InstaladorGLPI-Windows-x64.zip --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes
+            gh release create "$TAG" InstaladorGLPI-Windows-x64.zip --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes "${release_flags[@]}"
           fi

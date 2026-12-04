@@ -84,13 +84,15 @@ Clique em instalar. A janela oferece dois caminhos: **Abrir o portal neste compu
 ## 3. Gerar e distribuir o instalador pelo GitHub
 
 1. Suba o código revisado para o repositório GitHub, **incluindo** `.gitignore` e `.github/workflows/release.yml`. Confira com `git status --short` e `git check-ignore configsCentros.json` antes do commit. O JSON local legado não participa do build.
-2. Em **Settings → Secrets and variables → Actions → Variables**, crie a variável de repositório `PROVISIONING_URL` com a origem HTTPS real do portal. Exemplo de formato: `https://provisionamento.example.invalid`. Se o portal for o plugin `instaladorinventario` do GLPI, use a URL do plugin: `https://glpi.example.invalid/plugins/instaladorinventario`. Nesta configuração do Actions só entra o endereço público.
-3. Depois que o workflow estiver no branch padrão, em **Actions → Instalador Windows → Run workflow**, execute uma compilação de teste. Baixe o artefato da execução para homologar. A publicação automática acontece quando você enviar uma tag começando por `v` para o commit aprovado, por exemplo:
+2. Em **Settings → Secrets and variables → Actions → Variables**, crie as variáveis de repositório `PROVISIONING_URL_PROD` e `PROVISIONING_URL_HOM`. Em cada uma, use a URL HTTPS pública do plugin no ambiente correspondente, terminando em `/plugins/instaladorinventarioplugin`, sem `/aprove`.
+3. Depois que o workflow estiver no branch padrão, **Actions → Instalador Windows → Run workflow** gera um artefato de homologação sem publicar uma release. Para publicar, envie uma das tags abaixo para um commit que já contenha o workflow atualizado:
 
-```sh
-git tag v1.0.0
-git push origin v1.0.0
-```
+| Tag | Variável de URL | Publicação |
+| --- | --- | --- |
+| `v1.0.0` | `PROVISIONING_URL_PROD` | Release estável, marcada como **Latest** |
+| `v1.0.0-hom` | `PROVISIONING_URL_HOM` | Pré-release, acessada pela tag exata |
+
+O build falha se a tag não seguir `vX.Y.Z` ou `vX.Y.Z-hom`, ou se a variável do ambiente estiver vazia ou não contiver uma URL HTTPS válida. Mudar a variável não altera pacotes já publicados. Consulte o roteiro silencioso de [produção](ROTEIRO-INSTALACAO-SILENCIOSA-PRODUCAO.md), que baixa a **Latest** sem pedir entrada, ou o de [homologação](ROTEIRO-INSTALACAO-SILENCIOSA-HOMOLOGACAO.md), que pede a tag exata. O [roteiro remoto](ROTEIRO-INSTALACAO-REMOTA.md) cobre os dois ambientes.
 
 4. Acesse **Releases** e baixe o arquivo **InstaladorGLPI-Windows-x64.zip** na lista de assets. Em repositório privado, conceda leitura aos técnicos ou disponibilize o mesmo ZIP no portal de distribuição institucional. A conta GitHub controla o download e a conta Google autoriza a instalação. [Releases deste projeto](https://github.com/andrefelipeufcg/instalador-inventario-glpi/releases)
 

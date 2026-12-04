@@ -1,13 +1,17 @@
 # Roteiro: instalação silenciosa local, remota e em lote
 
-Use este roteiro no GLPI de homologação, apenas em computadores de teste que você está autorizado a administrar. O instalador roda no PC a inventariar; o plugin do GLPI aprova a solicitação. **O GLPI não copia o pacote nem inicia o executável remotamente.**
+Use este roteiro em produção ou homologação, apenas em computadores que você está autorizado a administrar. O instalador roda no PC a inventariar; o plugin do GLPI do mesmo ambiente aprova a solicitação. **O GLPI não copia o pacote nem inicia o executável remotamente.**
 
-## 1. Prepare a homologação
+## 1. Escolha o ambiente e prepare o GLPI
 
-1. Abra **Instalador do inventário** no menu do GLPI ou acesse a [tela de aprovação](https://centraldeservicos.hom.sti.ufcg.edu.br/plugins/instaladorinventarioplugin/aprove) diretamente.
-2. Peça a um administrador para confirmar que **Aceitar solicitações** está ligado e que seu perfil ativo está liberado para o bloco de teste, por exemplo `STI-BB`. Aprovar pelo código não exige permissão de configuração; ver a fila exige.
-3. Use o ZIP de uma release de homologação com suporte a `--silent --log-file` (a partir da `hom8`). Para distribuição remota, fixe a versão que foi validada no piloto e mantenha a pasta `_internal` junto do executável. Não distribua credenciais OAuth junto com o pacote.
-4. Confirme que o PC de destino alcança a homologação. Se o cliente OAuth tem restrição de IP, considere o IP visto pelo GLPI, que pode ser o de um NAT ou proxy.
+| Ambiente | Pacote | Onde aprovar |
+| --- | --- | --- |
+| Produção | Release estável `vX.Y.Z`; o [roteiro de produção](ROTEIRO-INSTALACAO-SILENCIOSA-PRODUCAO.md) baixa a **Latest** sem pedir entrada | **Instalador do inventário** no GLPI de produção |
+| Homologação | Pré-release `vX.Y.Z-hom`; o [roteiro de homologação](ROTEIRO-INSTALACAO-SILENCIOSA-HOMOLOGACAO.md) pede a tag exata | **Instalador do inventário** ou [tela de aprovação da homologação](https://centraldeservicos.hom.sti.ufcg.edu.br/plugins/instaladorinventarioplugin/aprove) |
+
+1. Peça a um administrador do ambiente escolhido para confirmar que **Aceitar solicitações** está ligado e que seu perfil ativo está liberado para o bloco de destino. Aprovar pelo código não exige permissão de configuração; ver a fila exige.
+2. Para distribuição remota, fixe a versão do ambiente que foi validada no piloto e mantenha a pasta `_internal` junto do executável. Não combine o ZIP de um ambiente com a tela de aprovação do outro. Não distribua credenciais OAuth junto com o pacote.
+3. Confirme que o PC de destino alcança o GLPI do ambiente escolhido. Se o cliente OAuth tem restrição de IP, considere o IP visto pelo GLPI, que pode ser o de um NAT ou proxy.
 
 Se o agente já estiver instalado, ele será reconfigurado para o bloco aprovado. Não inicie duas instalações no mesmo PC.
 
@@ -24,7 +28,7 @@ Se o agente já estiver instalado, ele será reconfigurado para o bloco aprovado
 
 ### Teste local ou iniciado por um técnico
 
-No PC que será inventariado, siga o [roteiro de instalação silenciosa local](ROTEIRO-INSTALACAO-SILENCIOSA.md). Ele baixa a release, verifica o ZIP e mostra o log no mesmo PowerShell. Você pode aprovar pelo navegador de outro computador usando o código mostrado no log.
+No PC que será inventariado, siga o roteiro silencioso do ambiente escolhido na tabela. Ele baixa a release, verifica o ZIP e mostra o log no mesmo PowerShell. Você pode aprovar pelo navegador de outro computador usando o código mostrado no log.
 
 ### Intune ou outra ferramenta de gestão
 
@@ -47,7 +51,7 @@ Sem um canal de gestão aprovado ou acesso remoto já autorizado, use a opção 
 
 ## 3. Aprove uma solicitação de cada vez
 
-1. Quando o log mostrar **Código de aprovação**, informe-o no GLPI. Se a versão não mostrar o código (como a `hom8`), um operador com acesso à fila deve atualizar a lista e localizar o PC.
+1. Quando o log mostrar **Código de aprovação**, informe-o no GLPI do mesmo ambiente do pacote.
 2. Clique em **Conferir computador** e confirme que é a máquina em que você iniciou a instalação. Se houver solicitações duplicadas ou inesperadas, não aprove até esclarecer a origem.
 3. Escolha a área e o bloco, depois clique em **Autorizar instalação**. Faça isso em até **10 minutos** a partir da criação da solicitação.
 4. A fila mostra o que aguarda aprovação. A saída da fila não significa que o agente instalou nem que o inventário chegou.

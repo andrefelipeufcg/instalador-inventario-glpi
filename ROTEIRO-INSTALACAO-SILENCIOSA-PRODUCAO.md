@@ -1,14 +1,14 @@
-# Roteiro de instalação silenciosa do GLPI Agent
+# Roteiro de instalação silenciosa do GLPI Agent — Produção
 
-Este roteiro baixa a release marcada como **Latest** no GitHub, verifica o ZIP, extrai o pacote e executa o instalador sem janela. O log aparece no mesmo PowerShell. A aprovação continua sendo feita no GLPI.
+Este roteiro baixa automaticamente a release estável marcada como **Latest**, verifica o ZIP e executa o instalador sem janela. Não é preciso digitar uma opção nem uma tag no PowerShell. A aprovação individual continua sendo feita no GLPI de produção. Para testes, use o [roteiro de homologação](ROTEIRO-INSTALACAO-SILENCIOSA-HOMOLOGACAO.md).
 
 ## 1. Prepare o GLPI
 
-1. Abra **Configurar > Instalador do inventário** (ou procure o atalho em outro menu, se **Configurar** não estiver disponível). Também é possível abrir diretamente a [tela de aprovação da homologação](https://centraldeservicos.hom.sti.ufcg.edu.br/plugins/instaladorinventarioplugin/aprove).
-2. Peça a um administrador para conferir se **Aceitar solicitações** está ligado e se o bloco de teste está ativo, associado ao cliente OAuth correto e liberado para o seu perfil ativo. Para aprovar pelo código, o técnico não precisa de acesso à administração nem de ver **Instalações pendentes**.
+1. Abra **Configurar > Instalador do inventário** no GLPI de produção. Se **Configurar** não estiver disponível, procure o atalho em outro menu.
+2. Peça a um administrador para conferir se **Aceitar solicitações** está ligado e se o bloco de destino está ativo, associado ao cliente OAuth correto e liberado para o seu perfil ativo. Para aprovar pelo código, o técnico não precisa de acesso à administração nem de ver **Instalações pendentes**.
 3. Deixe a tela de aprovação aberta. Se já houver outra instalação em andamento, não inicie uma segunda.
 
-Não é necessário desinstalar o agente. Se ele já estiver instalado, o teste vai reconfigurá-lo para o destino que você aprovar. Use uma máquina de teste se não quiser mudar a configuração atual.
+Não é necessário desinstalar o agente. Se ele já estiver instalado, a rotina vai reconfigurá-lo para o destino que você aprovar.
 
 ## 2. Baixe, extraia e execute
 
@@ -39,6 +39,10 @@ $NomeZip = 'InstaladorGLPI-Windows-x64.zip'
         -Uri "https://api.github.com/repos/$dono/$nome/releases/latest" `
         -Headers @{ Accept = 'application/vnd.github+json' } `
         -TimeoutSec 30
+
+    if ($release.draft -or $release.prerelease -or $release.tag_name -cnotmatch '^v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$') {
+        throw 'A release Latest não é uma versão estável de produção (vX.Y.Z). Nenhum pacote foi baixado.'
+    }
 
     $asset = $release.assets |
         Where-Object { $_.name -eq $NomeZip -and $_.state -eq 'uploaded' } |
@@ -104,11 +108,11 @@ $NomeZip = 'InstaladorGLPI-Windows-x64.zip'
 }
 ```
 
-A release precisa oferecer suporte a `--log-file`, disponível desde a `hom8`. O roteiro consulta o GitHub sem autenticação, portanto o repositório e o ZIP precisam estar acessíveis publicamente. A comparação do SHA-256 verifica se o ZIP baixado corresponde ao publicado, mas não substitui a assinatura do executável.
+Se uma antiga tag `v0.0.0-teste-hom...` estiver marcada como **Latest**, o roteiro interrompe a execução. O repositório e o ZIP precisam estar acessíveis publicamente. A comparação do SHA-256 verifica se o ZIP baixado corresponde ao publicado, mas não substitui a assinatura do executável.
 
 ## 3. Aprove e confira o resultado
 
-1. Quando o PowerShell mostrar **Código de aprovação**, informe o código em **Código exibido no instalador** e clique em **Conferir computador**. Se estiver usando uma versão antiga que não mostra o código (como a `hom8`), a aprovação silenciosa depende de um operador com acesso à fila **Instalações pendentes**.
+1. Quando o PowerShell mostrar **Código de aprovação**, informe o código em **Código exibido no instalador** no GLPI de produção e clique em **Conferir computador**.
 2. Confira o computador, escolha a área e o bloco e clique em **Autorizar instalação**. Faça a aprovação em até **10 minutos** após o envio da solicitação.
 3. Volte ao mesmo PowerShell. Ele mostra as etapas e o código de saída. O log fica no caminho indicado no terminal.
 4. Se o código for `0`, confira em **Ativos > Computadores** no GLPI se o **horário do último inventário** avançou. O código `0` confirma que a rotina do instalador terminou, não que o GLPI recebeu o inventário. Se o código for diferente de `0`, confira a última etapa registrada antes de tentar novamente.
