@@ -70,7 +70,7 @@ jobs:
         run: |
           case "$CHANNEL" in
             prod) release_flags=(--prerelease=false --latest) ;;
-            hom) release_flags=(--prerelease --latest=false) ;;
+            hom) release_flags=(--prerelease --latest=false --notes "⚠️ **Atenção:** esta é uma versão de **homologação** e não deve ser usada em ambiente de produção.") ;;
             *) echo 'Canal de release invalido.' >&2; exit 1 ;;
           esac
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
