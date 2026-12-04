@@ -1,5 +1,7 @@
 import os
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 if os.name == "nt":
@@ -9,7 +11,10 @@ if os.name == "nt":
 @unittest.skipUnless(os.name == "nt", "Requer Windows")
 class SilentTests(unittest.TestCase):
     def setUp(self):
-        self.enterContext(patch.object(installer.sys, "argv", ["InstaladorGLPI.exe", "--silent"]))
+        self.log_file = Path(self.enterContext(TemporaryDirectory())) / "execucao.log"
+        self.enterContext(patch.object(installer.sys, "argv", [
+            "InstaladorGLPI.exe", "--silent", "--log-file", str(self.log_file),
+        ]))
         self.ui = self.enterContext(patch.object(installer, "QApplication"))
         self.admin = self.enterContext(patch.object(installer.ctypes.windll.shell32, "IsUserAnAdmin", return_value=1))
         self.msi = Mock()
@@ -42,3 +47,24 @@ class SilentTests(unittest.TestCase):
     def test_installation_failure_has_distinct_exit_code(self):
         self.install.side_effect = OSError()
         self.assertEqual(installer.main(), 4)
+        self.assertIn("encerrado (código 4)", self.log_file.read_text(encoding="utf-8"))
+
+    def test_silent_log_records_pairing_and_installation_without_credentials(self):
+        def pair(portal, notify, cancelled, on_code):
+            on_code("ABCDE-FGH23", portal, "PC-TESTE")
+            return {"client_secret": "fake-sensitive"}
+
+        self.pair.side_effect = pair
+        self.install.side_effect = lambda msi, checksum, config, notify: notify("Aguardando o agente")
+        self.assertEqual(installer.main(), 0)
+        log = self.log_file.read_text(encoding="utf-8")
+        for event in ("Aguardando aprovação", "Autorização recebida", "Aguardando o agente", "encerrado (código 0)"):
+            self.assertIn(event, log)
+        for sensitive in ("ABCDE-FGH23", "fake-sensitive"):
+            self.assertNotIn(sensitive, log)
+
+    def test_existing_log_is_not_overwritten(self):
+        self.log_file.write_text("anterior", encoding="utf-8")
+        self.assertEqual(installer.main(), 5)
+        self.assertEqual(self.log_file.read_text(encoding="utf-8"), "anterior")
+        self.pair.assert_not_called()

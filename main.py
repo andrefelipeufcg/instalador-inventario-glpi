@@ -1,5 +1,10 @@
+import argparse
 import ctypes
+import logging
 import sys
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from threading import Event, Thread
 from time import strftime
 from urllib.parse import quote
 from PyQt5.QtCore import Qt, QThread, QTimer, QUrl, pyqtSignal
@@ -208,30 +213,79 @@ def require_administrator():
     box.exec_()
     return False
 
-def run_silent():
+def perform_silent_install(notify):
     if not ctypes.windll.shell32.IsUserAnAdmin():
+        notify("Falha: execute o instalador com privilégios administrativos.")
         return 2
 
+    notify("Conferindo o pacote e solicitando autorização ao portal.")
     try:
         portal, msi, checksum = public_config()
         if not msi.is_file():
+            notify("Falha: MSI ausente. Extraia todo o ZIP oficial.")
             return 3
-        config = obtain_config(portal, lambda _: None, lambda: False, lambda *_: None)
+        config = obtain_config(portal, notify, lambda: False, lambda *_: notify(
+            "Solicitação enviada. Aguardando aprovação na fila de instalações pendentes do GLPI (até 10 minutos)."))
     except (ValueError, OSError, KeyError, ImportError, TypeError):
+        notify("Falha na preparação ou autorização. Confira o pacote, a conexão e se a solicitação ainda está válida.")
         return 3
 
+    notify("Autorização recebida. Iniciando a instalação ou reconfiguração do agente.")
     try:
-        install_agent(msi, checksum, config, lambda _: None)
+        install_agent(msi, checksum, config, notify)
     except Exception:
+        notify("Falha ao instalar ou configurar o agente. Confira a última etapa registrada.")
         return 4
+    notify("Instalação ou reconfiguração concluída. Confirme no GLPI se o inventário foi recebido.")
     return 0
 
 
+def run_silent(log_file=None):
+    try:
+        if log_file is None:
+            stream = NamedTemporaryFile(mode="w", encoding="utf-8", prefix="InstaladorGLPI-", suffix=".log", delete=False)
+        else:
+            stream = Path(log_file).open("x", encoding="utf-8")
+    except OSError:
+        return 5
+
+    with stream:
+        handler = logging.StreamHandler(stream)
+        handler.setFormatter(logging.Formatter("[%(asctime)s] %(message)s", datefmt="%Y-%m-%d %H:%M:%S"))
+        logger = logging.Logger("instalador-silencioso")
+        logger.addHandler(handler)
+        notify = logger.info
+        done = Event()
+
+        def report_wait():
+            while not done.wait(15):
+                notify("Instalador em execução. Acompanhe a última etapa registrada.")
+
+        notify("Iniciando o instalador em modo silencioso.")
+        progress = Thread(target=report_wait, daemon=True)
+        progress.start()
+        try:
+            result = perform_silent_install(notify)
+        except Exception:
+            notify("Falha inesperada. Confira a última etapa registrada.")
+            result = 4
+        finally:
+            done.set()
+            progress.join()
+        notify(f"Instalador encerrado (código {result}).")
+        return result
+
+
 def main():
-    if sys.argv[1:] == ["--silent"]:
-        return run_silent()
     if "--silent" in sys.argv[1:]:
-        return 1
+        parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+        parser.add_argument("--silent", action="store_true")
+        parser.add_argument("--log-file")
+        try:
+            args = parser.parse_args()
+        except SystemExit:
+            return 1
+        return run_silent(args.log_file)
 
     app = QApplication(sys.argv)
     if not require_administrator():
