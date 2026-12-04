@@ -1,6 +1,7 @@
 import argparse
 import ctypes
 import logging
+import re
 import sys
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -52,14 +53,10 @@ class MainWindow(QWidget):
         self.open_portal = QPushButton("Abrir o portal de autorização")
         self.open_portal.setMinimumHeight(38)
         self.open_portal.clicked.connect(self.open_in_browser)
-        self.address = QLabel()
-        self.address.setTextFormat(Qt.PlainText)
-        self.address.setAlignment(Qt.AlignCenter)
-        self.address.setFont(QFont("Segoe UI", 13, QFont.Bold))
-        self.address.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.instructions = QLabel()
         self.instructions.setTextFormat(Qt.PlainText)
         self.instructions.setWordWrap(True)
+        self.instructions.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.code_field = QLineEdit()
         self.code_field.setReadOnly(True)
         self.code_field.setAlignment(Qt.AlignCenter)
@@ -89,17 +86,17 @@ class MainWindow(QWidget):
 
         here = QWidget()
         here_layout = QVBoxLayout(here)
-        here_hint = QLabel("O portal será aberto neste computador, já com o código. Entre com sua conta institucional e confira o nome do computador.")
-        here_hint.setWordWrap(True)
-        here_layout.addWidget(here_hint)
+        self.here_hint = QLabel()
+        self.here_hint.setTextFormat(Qt.PlainText)
+        self.here_hint.setWordWrap(True)
+        self.here_hint.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        here_layout.addWidget(self.here_hint)
         here_layout.addWidget(self.open_portal)
         here_layout.addWidget(self.back_button())
         self.steps.addWidget(here)
 
         other = QWidget()
         other_layout = QVBoxLayout(other)
-        other_layout.addWidget(QLabel("Em outro dispositivo, abra o endereço:"))
-        other_layout.addWidget(self.address)
         other_layout.addWidget(self.instructions)
         other_layout.addLayout(code_row)
         other_layout.addWidget(self.back_button())
@@ -146,9 +143,18 @@ class MainWindow(QWidget):
 
     def show_code(self, code, portal, machine):
         self.portal_url = portal
-        self.status.setText("Para autorizar a instalação, escolha onde abrir o portal de autorização:")
-        self.address.setText(f"{portal}/aprove")
-        self.instructions.setText(f"Entre com sua conta institucional e informe o código abaixo. Confira se o computador exibido é {machine}.")
+        self.status.setText("Para autorizar a instalação, escolha em qual dispositivo você vai acessar o GLPI:")
+        self.here_hint.setText(
+            f"No GLPI, acesse Configurar > Instalador do inventário e informe o código {code}, "
+            "ou use o botão abaixo para abrir a tela de aprovação com o código preenchido. "
+            f"Entre com sua conta institucional e confira se o computador exibido é {machine}."
+        )
+        self.instructions.setText(
+            "Em outro dispositivo, entre no GLPI com sua conta institucional. "
+            "Acesse Configurar > Instalador do inventário ou abra o endereço direto:\n"
+            f"{portal}/aprove\n\n"
+            f"Informe o código abaixo e confira se o computador exibido é {machine}."
+        )
         self.code_field.setText(code)
         self.copy.setText("Copiar código")
         self.steps.setCurrentIndex(0)
@@ -219,13 +225,19 @@ def perform_silent_install(notify):
         return 2
 
     notify("Conferindo o pacote e solicitando autorização ao portal.")
+
+    def show_code(code, _portal, _machine):
+        if not isinstance(code, str) or re.fullmatch(r"[A-Z0-9]{5}-[A-Z0-9]{5}", code) is None:
+            raise ValueError("Código de aprovação inválido.")
+        notify(f"Solicitação enviada. Código de aprovação: {code}. "
+               "Aguardando aprovação no GLPI (até 10 minutos).")
+
     try:
         portal, msi, checksum = public_config()
         if not msi.is_file():
             notify("Falha: MSI ausente. Extraia todo o ZIP oficial.")
             return 3
-        config = obtain_config(portal, notify, lambda: False, lambda *_: notify(
-            "Solicitação enviada. Aguardando aprovação na fila de instalações pendentes do GLPI (até 10 minutos)."))
+        config = obtain_config(portal, notify, lambda: False, show_code)
     except (ValueError, OSError, KeyError, ImportError, TypeError):
         notify("Falha na preparação ou autorização. Confira o pacote, a conexão e se a solicitação ainda está válida.")
         return 3

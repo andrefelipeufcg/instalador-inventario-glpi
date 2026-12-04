@@ -52,16 +52,24 @@ class SilentTests(unittest.TestCase):
     def test_silent_log_records_pairing_and_installation_without_credentials(self):
         def pair(portal, notify, cancelled, on_code):
             on_code("ABCDE-FGH23", portal, "PC-TESTE")
-            return {"client_secret": "fake-sensitive"}
+            return {"client_id": "fake-client-id", "client_secret": "fake-sensitive"}
 
         self.pair.side_effect = pair
         self.install.side_effect = lambda msi, checksum, config, notify: notify("Aguardando o agente")
         self.assertEqual(installer.main(), 0)
         log = self.log_file.read_text(encoding="utf-8")
-        for event in ("Aguardando aprovação", "Autorização recebida", "Aguardando o agente", "encerrado (código 0)"):
+        for event in ("Código de aprovação: ABCDE-FGH23", "Aguardando aprovação", "Autorização recebida",
+                      "Aguardando o agente", "encerrado (código 0)"):
             self.assertIn(event, log)
-        for sensitive in ("ABCDE-FGH23", "fake-sensitive"):
+        for sensitive in ("fake-client-id", "fake-sensitive"):
             self.assertNotIn(sensitive, log)
+
+    def test_invalid_approval_code_is_not_logged(self):
+        bearer = "x" * 43
+        self.pair.side_effect = lambda portal, notify, cancelled, on_code: on_code(bearer, portal, "PC-TESTE")
+        self.assertEqual(installer.main(), 3)
+        self.assertNotIn(bearer, self.log_file.read_text(encoding="utf-8"))
+        self.install.assert_not_called()
 
     def test_existing_log_is_not_overwritten(self):
         self.log_file.write_text("anterior", encoding="utf-8")

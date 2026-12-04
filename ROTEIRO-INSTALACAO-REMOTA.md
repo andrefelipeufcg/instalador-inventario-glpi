@@ -4,8 +4,8 @@ Use este roteiro no GLPI de homologação, apenas em computadores de teste que v
 
 ## 1. Prepare a homologação
 
-1. No navegador, abra a [tela de aprovação](https://centraldeservicos.hom.sti.ufcg.edu.br/plugins/instaladorinventarioplugin/aprove) e confira se aparece **Instalações pendentes**.
-2. Na [administração do plugin](https://centraldeservicos.hom.sti.ufcg.edu.br/plugins/instaladorinventarioplugin/admin), confirme que **Aceitar solicitações** está ligado e que o perfil ativo está liberado para o bloco de teste, por exemplo `STI-BB`. O painel do piloto exige também permissão de configuração do plugin.
+1. Abra **Instalador do inventário** no menu do GLPI ou acesse a [tela de aprovação](https://centraldeservicos.hom.sti.ufcg.edu.br/plugins/instaladorinventarioplugin/aprove) diretamente.
+2. Peça a um administrador para confirmar que **Aceitar solicitações** está ligado e que seu perfil ativo está liberado para o bloco de teste, por exemplo `STI-BB`. Aprovar pelo código não exige permissão de configuração; ver a fila exige.
 3. Use o ZIP de uma release de homologação com suporte a `--silent --log-file` (a partir da `hom8`). Para distribuição remota, fixe a versão que foi validada no piloto e mantenha a pasta `_internal` junto do executável. Não distribua credenciais OAuth junto com o pacote.
 4. Confirme que o PC de destino alcança a homologação. Se o cliente OAuth tem restrição de IP, considere o IP visto pelo GLPI, que pode ser o de um NAT ou proxy.
 
@@ -24,14 +24,14 @@ Se o agente já estiver instalado, ele será reconfigurado para o bloco aprovado
 
 ### Teste local ou iniciado por um técnico
 
-No PC que será inventariado, siga o [roteiro de instalação silenciosa local](ROTEIRO-INSTALACAO-SILENCIOSA.md). Ele baixa a release, verifica o ZIP e mostra o log no mesmo PowerShell. Você pode aprovar pelo navegador de outro computador: procure na fila o nome do **PC em que o instalador foi executado**.
+No PC que será inventariado, siga o [roteiro de instalação silenciosa local](ROTEIRO-INSTALACAO-SILENCIOSA.md). Ele baixa a release, verifica o ZIP e mostra o log no mesmo PowerShell. Você pode aprovar pelo navegador de outro computador usando o código mostrado no log.
 
 ### Intune ou outra ferramenta de gestão
 
 1. Empacote a versão aprovada, incluindo o executável e `_internal`. No Intune, use o formato de aplicativo Win32 (`.intunewin`).
 2. Configure a rotina para executar `InstaladorGLPI.exe --silent --log-file <caminho-do-log>` em contexto **Sistema** ou outro contexto administrativo aprovado. Use um caminho absoluto em uma pasta protegida, com nome de log único por execução. A pasta deve existir e o **arquivo** ainda não deve existir.
 3. O lançador usado pela ferramenta deve aguardar o instalador e devolver seu código de saída. Use um prazo que comporte os 10 minutos de autorização, mais o tempo de instalação e da tentativa de inventário. Não conte apenas com a presença do serviço: ele pode já estar instalado com configuração anterior.
-4. Atribua o pacote inicialmente a um grupo de teste com **um PC**. Depois que ele receber a política, acompanhe a fila do GLPI. Confira no console se a execução terminou e no GLPI se o inventário chegou.
+4. Atribua o pacote inicialmente a um grupo de teste com **um PC**. Depois que ele receber a política, acompanhe o log do computador ou, se tiver acesso, a fila do GLPI. Confira no console se a execução terminou e no GLPI se o inventário chegou.
 
 ### Active Directory / GPO
 
@@ -47,9 +47,9 @@ Sem um canal de gestão aprovado ou acesso remoto já autorizado, use a opção 
 
 ## 3. Aprove uma solicitação de cada vez
 
-1. Quando o log indicar **Solicitação enviada**, clique em **Atualizar lista** no GLPI.
-2. Localize o PC na fila, clique em **Conferir computador** e confirme que é a máquina que você mandou executar. Se houver solicitações duplicadas ou inesperadas, não aprove até esclarecer a origem.
-3. Escolha a área e o bloco, depois clique em **Autorizar instalação**. Faça isso em até **10 minutos** a partir da criação da solicitação. Não é necessário copiar o código.
+1. Quando o log mostrar **Código de aprovação**, informe-o no GLPI. Se a versão não mostrar o código (como a `hom8`), um operador com acesso à fila deve atualizar a lista e localizar o PC.
+2. Clique em **Conferir computador** e confirme que é a máquina em que você iniciou a instalação. Se houver solicitações duplicadas ou inesperadas, não aprove até esclarecer a origem.
+3. Escolha a área e o bloco, depois clique em **Autorizar instalação**. Faça isso em até **10 minutos** a partir da criação da solicitação.
 4. A fila mostra o que aguarda aprovação. A saída da fila não significa que o agente instalou nem que o inventário chegou.
 
 ## 4. Confira a execução e amplie o piloto

@@ -4,8 +4,8 @@ Este roteiro baixa a release marcada como **Latest** no GitHub, verifica o ZIP, 
 
 ## 1. Prepare o GLPI
 
-1. Abra a [tela de aprovação da homologação](https://centraldeservicos.hom.sti.ufcg.edu.br/plugins/instaladorinventarioplugin/aprove) e confira se aparece a seção **Instalações pendentes**.
-2. Na [administração do plugin](https://centraldeservicos.hom.sti.ufcg.edu.br/plugins/instaladorinventarioplugin/admin), confira se **Aceitar solicitações** está ligado e se o bloco de teste está ativo, associado ao cliente OAuth correto e liberado para o seu perfil. No piloto, a fila exige também permissão de configuração do plugin.
+1. Abra **Configurar > Instalador do inventário** (ou procure o atalho em outro menu, se **Configurar** não estiver disponível). Também é possível abrir diretamente a [tela de aprovação da homologação](https://centraldeservicos.hom.sti.ufcg.edu.br/plugins/instaladorinventarioplugin/aprove).
+2. Peça a um administrador para conferir se **Aceitar solicitações** está ligado e se o bloco de teste está ativo, associado ao cliente OAuth correto e liberado para o seu perfil ativo. Para aprovar pelo código, o técnico não precisa de acesso à administração nem de ver **Instalações pendentes**.
 3. Deixe a tela de aprovação aberta. Se já houver outra instalação em andamento, não inicie uma segunda.
 
 Não é necessário desinstalar o agente. Se ele já estiver instalado, o teste vai reconfigurá-lo para o destino que você aprovar. Use uma máquina de teste se não quiser mudar a configuração atual.
@@ -108,7 +108,7 @@ A release precisa oferecer suporte a `--log-file`, disponível desde a `hom8`. O
 
 ## 3. Aprove e confira o resultado
 
-1. Quando o PowerShell mostrar **Solicitação enviada**, atualize a fila no navegador e encontre o nome do computador exibido pelo script.
-2. Clique em **Conferir computador**, escolha a área e o bloco e clique em **Autorizar instalação**. Não precisa copiar o código. Faça a aprovação em até **10 minutos** após o envio da solicitação.
+1. Quando o PowerShell mostrar **Código de aprovação**, informe o código em **Código exibido no instalador** e clique em **Conferir computador**. Se estiver usando uma versão antiga que não mostra o código (como a `hom8`), a aprovação silenciosa depende de um operador com acesso à fila **Instalações pendentes**.
+2. Confira o computador, escolha a área e o bloco e clique em **Autorizar instalação**. Faça a aprovação em até **10 minutos** após o envio da solicitação.
 3. Volte ao mesmo PowerShell. Ele mostra as etapas e o código de saída. O log fica no caminho indicado no terminal.
 4. Se o código for `0`, confira em **Ativos > Computadores** no GLPI se o **horário do último inventário** avançou. O código `0` confirma que a rotina do instalador terminou, não que o GLPI recebeu o inventário. Se o código for diferente de `0`, confira a última etapa registrada antes de tentar novamente.
