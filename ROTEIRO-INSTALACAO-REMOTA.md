@@ -1,0 +1,74 @@
+# Roteiro: instalação silenciosa local, remota e em lote
+
+Use este roteiro no GLPI de homologação, apenas em computadores de teste que você está autorizado a administrar. O instalador roda no PC a inventariar; o plugin do GLPI aprova a solicitação. **O GLPI não copia o pacote nem inicia o executável remotamente.**
+
+## 1. Prepare a homologação
+
+1. No navegador, abra a [tela de aprovação](https://centraldeservicos.hom.sti.ufcg.edu.br/plugins/instaladorinventarioplugin/aprove) e confira se aparece **Instalações pendentes**.
+2. Na [administração do plugin](https://centraldeservicos.hom.sti.ufcg.edu.br/plugins/instaladorinventarioplugin/admin), confirme que **Aceitar solicitações** está ligado e que o perfil ativo está liberado para o bloco de teste, por exemplo `STI-BB`. O painel do piloto exige também permissão de configuração do plugin.
+3. Use o ZIP de uma release de homologação com suporte a `--silent --log-file` (a partir da `hom8`). Para distribuição remota, fixe a versão que foi validada no piloto e mantenha a pasta `_internal` junto do executável. Não distribua credenciais OAuth junto com o pacote.
+4. Confirme que o PC de destino alcança a homologação. Se o cliente OAuth tem restrição de IP, considere o IP visto pelo GLPI, que pode ser o de um NAT ou proxy.
+
+Se o agente já estiver instalado, ele será reconfigurado para o bloco aprovado. Não inicie duas instalações no mesmo PC.
+
+## 2. Escolha como iniciar
+
+| Situação | Opção | Onde acompanhar |
+| --- | --- | --- |
+| Teste no seu próprio Windows | PowerShell local como administrador | No próprio terminal, com log ao vivo |
+| Outro PC sem distribuição centralizada | Técnico inicia no PC de destino; você aprova do seu navegador | PowerShell do PC de destino e GLPI |
+| PC inscrito no Intune | Aplicativo Win32 obrigatório em contexto Sistema | Intune, log do PC e GLPI |
+| PC gerenciado por Active Directory | GPO com script de inicialização para o instalador da UFCG | Console da Infra, log do PC e GLPI |
+| PC com PowerShell Remoting institucional já disponível | Sessão autorizada de WinRM, primeiro em um único PC | Sessão da Infra, log do PC e GLPI |
+| PC sob outra ferramenta institucional de gestão | Distribuição de aplicativo ou tarefa gerenciada | Console da ferramenta, log do PC e GLPI |
+
+### Teste local ou iniciado por um técnico
+
+No PC que será inventariado, siga o [roteiro de instalação silenciosa local](ROTEIRO-INSTALACAO-SILENCIOSA.md). Ele baixa a release, verifica o ZIP e mostra o log no mesmo PowerShell. Você pode aprovar pelo navegador de outro computador: procure na fila o nome do **PC em que o instalador foi executado**.
+
+### Intune ou outra ferramenta de gestão
+
+1. Empacote a versão aprovada, incluindo o executável e `_internal`. No Intune, use o formato de aplicativo Win32 (`.intunewin`).
+2. Configure a rotina para executar `InstaladorGLPI.exe --silent --log-file <caminho-do-log>` em contexto **Sistema** ou outro contexto administrativo aprovado. Use um caminho absoluto em uma pasta protegida, com nome de log único por execução. A pasta deve existir e o **arquivo** ainda não deve existir.
+3. O lançador usado pela ferramenta deve aguardar o instalador e devolver seu código de saída. Use um prazo que comporte os 10 minutos de autorização, mais o tempo de instalação e da tentativa de inventário. Não conte apenas com a presença do serviço: ele pode já estar instalado com configuração anterior.
+4. Atribua o pacote inicialmente a um grupo de teste com **um PC**. Depois que ele receber a política, acompanhe a fila do GLPI. Confira no console se a execução terminou e no GLPI se o inventário chegou.
+
+### Active Directory / GPO
+
+A Infra pode usar uma GPO de computador, limitada a uma UO ou grupo de teste. Para manter o pareamento da UFCG, a ação deve executar o **pacote da UFCG** em modo silencioso, por exemplo por um script de inicialização gerenciado. Use um compartilhamento autorizado e somente leitura para os computadores que recebem o pacote; registre o resultado localmente e planeje o prazo de execução para não prender a inicialização do Windows enquanto se aguarda aprovação.
+
+Uma GPO de distribuição que instala **só o MSI oficial** é uma alternativa para instalar o serviço, mas não cria solicitação no plugin nem aplica automaticamente a configuração autorizada. Não é um substituto para este roteiro.
+
+### PowerShell Remoting (WinRM)
+
+Use esta opção apenas se a Infra já oferece o acesso remoto institucional e concedeu autorização administrativa para o PC de teste. Na sessão autorizada, disponibilize o pacote inteiro no PC de destino, inicie o mesmo executável em modo silencioso e aguarde o resultado sem encerrar a sessão durante a instalação. O caminho do executável e do log é **do computador remoto**, não o da sua máquina. Não é necessário mudar políticas de acesso remoto ou expor o WinRM à internet para este piloto.
+
+Sem um canal de gestão aprovado ou acesso remoto já autorizado, use a opção iniciada pelo técnico no próprio PC. Copiar o pacote, sozinho, não o executa.
+
+## 3. Aprove uma solicitação de cada vez
+
+1. Quando o log indicar **Solicitação enviada**, clique em **Atualizar lista** no GLPI.
+2. Localize o PC na fila, clique em **Conferir computador** e confirme que é a máquina que você mandou executar. Se houver solicitações duplicadas ou inesperadas, não aprove até esclarecer a origem.
+3. Escolha a área e o bloco, depois clique em **Autorizar instalação**. Faça isso em até **10 minutos** a partir da criação da solicitação. Não é necessário copiar o código.
+4. A fila mostra o que aguarda aprovação. A saída da fila não significa que o agente instalou nem que o inventário chegou.
+
+## 4. Confira a execução e amplie o piloto
+
+| Código | O que conferir |
+| --- | --- |
+| `0` | A instalação ou reconfiguração terminou. Confira o último inventário no GLPI. |
+| `2` | Faltaram privilégios administrativos. |
+| `3` | Confira o pacote completo, a conexão com o portal e o prazo da autorização. |
+| `4` | Consulte a última etapa do log para identificar a falha de instalação ou configuração. |
+| `5` | Confira se a pasta do log existe, se há permissão de escrita e se o arquivo já existe. |
+
+Em **Ativos > Computadores**, confirme se o **horário do último inventário** avançou, principalmente se o PC já estava cadastrado. Se o log do agente indicar `401` ao solicitar o token OAuth, confirme o cliente do bloco e a restrição de IP antes de reinstalar.
+
+Depois de validar um PC, distribua para **pequenas ondas** de computadores gerenciados. A distribuição pode ser em lote, mas **a aprovação continua individual**. Vários PCs podem compartilhar o mesmo IP visto pelo portal; iniciar todos ao mesmo tempo pode atingir os limites de requisição. Máquinas desligadas ou sem rede só recebem a política quando voltarem a se comunicar com o canal de gestão.
+
+## Referências
+
+- [GLPI Agent: instalador Windows](https://glpi-agent.readthedocs.io/en/latest/installation/windows-command-line.html)
+- [Microsoft Intune: distribuição de aplicativos Win32](https://learn.microsoft.com/en-us/intune/intune-service/apps/apps-win32-add)
+- [Microsoft: distribuição de software por GPO](https://learn.microsoft.com/en-us/troubleshoot/windows-server/group-policy/use-group-policy-to-install-software)
+- [Microsoft: PowerShell Remoting](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_remote)
