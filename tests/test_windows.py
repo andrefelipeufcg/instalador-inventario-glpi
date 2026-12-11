@@ -16,6 +16,7 @@ class WindowsTests(unittest.TestCase):
                        "client_id": "client", "client_secret": "fake-sensitive"}
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(installer, "DATA_DIR", folder / "dados"))
+        self.enterContext(patch.object(installer, "PROVISION_LOCK", folder / "provision.lock"))
 
     def test_invalid_target(self):
         for bad in ("http://glpi.example.test", "https://u:p@glpi.example.test", "https://a,https://b"):
@@ -49,6 +50,17 @@ class WindowsTests(unittest.TestCase):
         self.assertEqual(pairs["tag"], self.config["tag"])
         self.assertEqual(pairs["oauth-client-secret"], self.config["client_secret"])
         self.assertEqual(pairs["no-ssl-check"], "0")
+
+    def test_one_configuration_at_a_time(self):
+        def second_run(*_):
+            with self.assertRaisesRegex(ValueError, "em andamento"):
+                installer.install_agent(Path(__file__), "digest", self.config, lambda _: None)
+            raise ValueError("fim da primeira execução")
+
+        with patch.object(installer, "verificar_assinatura_msi", side_effect=second_run):
+            with self.assertRaisesRegex(ValueError, "fim da primeira"):
+                installer.install_agent(Path(__file__), "digest", self.config, lambda _: None)
+        self.assertFalse(installer.PROVISION_LOCK.exists())
 
     def test_inventory_timeout_reports_progress_and_stops_agent(self):
         messages = []

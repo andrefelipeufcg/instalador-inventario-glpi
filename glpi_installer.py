@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 import win32api
 import win32con
-import win32event
+import win32file
 import win32security
 import win32service
 import win32serviceutil
@@ -34,6 +34,7 @@ SERVICE = "glpi-agent"
 KEY = r"SOFTWARE\GLPI-Agent"
 INVENTORY_TIMEOUT = 120
 INVENTORY_PROGRESS_INTERVAL = 15
+PROVISION_LOCK = DATA_DIR / "provisionamento.lock"
 
 
 def verificar_assinatura_msi(msi, expected):
@@ -94,6 +95,13 @@ def agent_settings(config):
     return {"server": config["server"], "tag": config["tag"], "oauth-client-id": config["client_id"],
             "oauth-client-secret": config["client_secret"], "no-ssl-check": "0", "debug": "0",
             "no-httpd": "1", "delaytime": "10"}
+
+
+def atributos_de_seguranca(sddl):
+    atributos = win32security.SECURITY_ATTRIBUTES()
+    atributos.SECURITY_DESCRIPTOR = win32security.ConvertStringSecurityDescriptorToSecurityDescriptor(
+        sddl, win32security.SDDL_REVISION_1)
+    return atributos
 
 
 def configure_registry(settings):
@@ -165,12 +173,18 @@ def submit_initial_inventory(notify):
 
 def install_agent(msi, checksum, config, notify):
     settings = agent_settings(config)
-    mutex = win32event.CreateMutex(None, False, r"Global\UFCG-GLPI-Agent-Provision")
+    DATA_DIR.mkdir(exist_ok=True)
     try:
-        if win32event.WaitForSingleObject(mutex, 0) not in (0, 128):
-            raise ValueError("Outra configuração do agente está em andamento.")
+        # Aberto sem compartilhamento: uma execução por vez; o arquivo é removido ao fechar.
+        trava = win32file.CreateFile(str(PROVISION_LOCK), win32con.GENERIC_WRITE, 0,
+                                     atributos_de_seguranca("D:P(A;;FA;;;SY)(A;;FA;;;BA)"),
+                                     win32con.OPEN_ALWAYS, win32con.FILE_FLAG_DELETE_ON_CLOSE, None)
+    except pywintypes.error as exc:
+        if exc.winerror != winerror.ERROR_SHARING_VIOLATION:
+            raise
+        raise ValueError("Outra configuração do agente está em andamento.") from exc
+    else:
         try:
-            DATA_DIR.mkdir(exist_ok=True)
             notify("Verificando a integridade e o editor do MSI.")
             # O MSI é verificado numa pasta temporária restrita e só então vai para a cópia persistente.
             with TemporaryDirectory(prefix="verificacao-", dir=DATA_DIR, ignore_cleanup_errors=True) as pasta:
@@ -225,7 +239,5 @@ def install_agent(msi, checksum, config, notify):
             win32serviceutil.WaitForServiceStatus(SERVICE, win32service.SERVICE_RUNNING, 60)
             notify(f"Serviço em execução com a etiqueta {settings['tag']}. Confira o horário do inventário e a entidade no GLPI.")
         finally:
-            win32event.ReleaseMutex(mutex)
-    finally:
-        mutex.Close()
+            trava.Close()
 
