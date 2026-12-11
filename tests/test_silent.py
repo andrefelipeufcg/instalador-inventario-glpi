@@ -45,6 +45,22 @@ class SilentTests(unittest.TestCase):
         self.pair.assert_not_called()
         self.install.assert_not_called()
 
+    def test_portal_opens_in_private_window(self):
+        with patch.object(installer.winreg, "QueryValue", return_value="msedge.exe"), \
+                patch.object(installer.subprocess, "Popen") as popen:
+            self.assertTrue(installer.abrir_em_janela_privada("https://glpi.test/aprove"))
+        self.assertEqual(popen.call_args.args[0], ["msedge.exe", "--inprivate", "https://glpi.test/aprove"])
+
+    def test_without_edge_reports_that_nothing_was_opened(self):
+        with patch.object(installer.winreg, "QueryValue", side_effect=OSError):
+            self.assertFalse(installer.abrir_em_janela_privada("https://glpi.test/aprove"))
+
+    def test_frozen_executable_uses_packaged_settings(self):
+        with patch.object(installer.sys, "frozen", True, create=True), \
+                patch.dict(installer.os.environ, {"SSL_CERT_FILE": "x"}):
+            installer.limpar_ambiente()
+            self.assertNotIn("SSL_CERT_FILE", installer.os.environ)
+
     def test_failed_pairing_does_not_install(self):
         self.pair.side_effect = ValueError("Solicitacao expirada")
         self.assertEqual(installer.main(), 3)

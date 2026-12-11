@@ -1,15 +1,18 @@
 import argparse
 import ctypes
 import logging
+import os
 import re
+import subprocess
 import sys
+import winreg
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Event, Thread
 from time import strftime
 from urllib.parse import quote
-from PyQt5.QtCore import Qt, QThread, QTimer, QUrl, pyqtSignal
-from PyQt5.QtGui import QDesktopServices, QFont
+from PyQt5.QtCore import Qt, QThread, QTimer, pyqtSignal
+from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
                              QPlainTextEdit, QRadioButton, QStackedWidget, QVBoxLayout, QWidget)
 
@@ -18,6 +21,24 @@ from glpi_installer import install_agent, pacote_em_pasta_administrativa
 from pairing import obtain_config
 
 ORIENTACAO_PASTA = r"Extraia o pacote do instalador em C:\Program Files\InstaladorGLPI e execute novamente."
+
+
+def limpar_ambiente():
+    """No executável, usa os plugins Qt do pacote e os certificados do repositório do Windows."""
+    if getattr(sys, "frozen", False):
+        for name in ("QT_QPA_PLATFORM_PLUGIN_PATH", "SSL_CERT_FILE", "SSL_CERT_DIR"):
+            os.environ.pop(name, None)
+
+
+def abrir_em_janela_privada(url):
+    """Abre o endereço numa janela InPrivate do Edge; devolve False se não for possível."""
+    try:
+        edge = winreg.QueryValue(winreg.HKEY_LOCAL_MACHINE,
+                                 r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe")
+        subprocess.Popen([edge, "--inprivate", url])
+    except OSError:
+        return False
+    return True
 
 
 class InstallThread(QThread):
@@ -151,7 +172,7 @@ class MainWindow(QWidget):
         self.status.hide()
         self.here_hint.setText(
             f"No GLPI, acesse Configurar > Instalador do inventário e informe o código {code}, "
-            "ou use o botão abaixo para abrir a tela de aprovação com o código preenchido. "
+            "ou use o botão abaixo para abrir a tela de aprovação, com o código preenchido, numa janela InPrivate do Edge. "
             f"Entre com sua conta institucional e confira se o computador exibido é {machine}."
         )
         self.instructions.setText(
@@ -166,7 +187,10 @@ class MainWindow(QWidget):
         self.steps.show()
 
     def open_in_browser(self):
-        QDesktopServices.openUrl(QUrl(f"{self.portal_url}/aprove?codigo={quote(self.code_field.text())}"))
+        url = f"{self.portal_url}/aprove?codigo={quote(self.code_field.text())}"
+        if not abrir_em_janela_privada(url):
+            QApplication.clipboard().setText(url)
+            self.here_hint.setText("Endereço copiado. Cole numa janela anônima ou InPrivate do navegador.")
 
     def copy_code(self):
         QApplication.clipboard().setText(self.code_field.text())
@@ -299,6 +323,7 @@ def run_silent(log_file=None):
 
 
 def main():
+    limpar_ambiente()
     if "--silent" in sys.argv[1:]:
         parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
         parser.add_argument("--silent", action="store_true")
@@ -309,7 +334,7 @@ def main():
             return 1
         return run_silent(args.log_file)
 
-    app = QApplication(sys.argv)
+    app = QApplication(sys.argv[:1])
     if not require_administrator():
         return 1
     if not pacote_em_pasta_administrativa():

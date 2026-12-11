@@ -17,6 +17,7 @@ class WindowsTests(unittest.TestCase):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(installer, "DATA_DIR", folder / "dados"))
         self.enterContext(patch.object(installer, "PROVISION_LOCK", folder / "provision.lock"))
+        self.create_key = self.enterContext(patch.object(installer, "criar_chave_do_agente"))
 
     def test_invalid_target(self):
         for bad in ("http://glpi.example.test", "https://u:p@glpi.example.test", "https://a,https://b"):
@@ -32,6 +33,7 @@ class WindowsTests(unittest.TestCase):
             copia = Path(args[2])
             self.assertEqual((copia.name, copia.parent), (Path(__file__).name, installer.DATA_DIR))
             self.assertEqual(list(installer.DATA_DIR.iterdir()), [copia])
+            self.create_key.assert_called_once_with()
             self.assertIn("RUNNOW=0", args)
             self.assertFalse(any("fake-sensitive" in arg or "OAUTH" in arg for arg in args))
 
@@ -75,6 +77,7 @@ class WindowsTests(unittest.TestCase):
         self.assertIn("Tempo limite", messages[-1])
         agent.kill.assert_called_once_with()
         self.assertEqual(Path(popen.call_args.args[0][0]).name, "glpi-agent.exe")
+        self.assertFalse(any(name.upper().startswith("PERL") for name in popen.call_args.kwargs["env"]))
 
     def test_inventory_exit_does_not_confirm_receipt(self):
         for code, expected in ((0, "Confirme no GLPI"), (1, "código 1")):

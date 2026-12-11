@@ -34,6 +34,7 @@ SERVICE = "glpi-agent"
 KEY = r"SOFTWARE\GLPI-Agent"
 INVENTORY_TIMEOUT = 120
 INVENTORY_PROGRESS_INTERVAL = 15
+KEY_SDDL = "D:P(A;CI;KA;;;SY)(A;CI;KA;;;BA)"
 PROVISION_LOCK = DATA_DIR / "provisionamento.lock"
 
 
@@ -48,7 +49,8 @@ def verificar_assinatura_msi(msi, expected):
     )
     result = subprocess.run([str(SYSTEM32 / "WindowsPowerShell/v1.0/powershell.exe"),
                              "-NoProfile", "-NonInteractive", "-Command", script],
-                            env={**os.environ, "_GLPI_MSI_PATH": str(msi)}, timeout=60,
+                            env={**os.environ, "_GLPI_MSI_PATH": str(msi),
+                                 "PSModulePath": str(SYSTEM32 / "WindowsPowerShell/v1.0/Modules")}, timeout=60,
                             capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
     if result.returncode:
         raise ValueError("O Windows não confirmou uma assinatura válida de TECLIB SAS no MSI.")
@@ -104,6 +106,14 @@ def atributos_de_seguranca(sddl):
     return atributos
 
 
+def criar_chave_do_agente():
+    """Cria a chave do agente, antes do MSI, com acesso para SYSTEM e Administradores."""
+    key, _ = win32api.RegCreateKeyEx(win32con.HKEY_LOCAL_MACHINE, KEY,
+                                     win32con.KEY_READ | win32con.KEY_WOW64_64KEY,
+                                     SecurityAttributes=atributos_de_seguranca(KEY_SDDL))
+    key.Close()
+
+
 def configure_registry(settings):
     # A mesma transação protege contra mistura de cliente, servidor e TAG num erro.
     tx = win32transaction.CreateTransaction()
@@ -112,7 +122,7 @@ def configure_registry(settings):
                                             win32con.KEY_ALL_ACCESS | win32con.KEY_WOW64_64KEY, tx)
         try:
             sd = win32security.ConvertStringSecurityDescriptorToSecurityDescriptor(
-                "D:P(A;CI;KA;;;SY)(A;CI;KA;;;BA)", win32security.SDDL_REVISION_1)
+                KEY_SDDL, win32security.SDDL_REVISION_1)
             win32api.RegSetKeySecurity(key, win32security.DACL_SECURITY_INFORMATION |
                                        win32security.PROTECTED_DACL_SECURITY_INFORMATION, sd)
             for name, value in settings.items():
@@ -145,7 +155,8 @@ def submit_initial_inventory(notify):
     try:
         # Usar o executável do BAT diretamente para encerrar o agente, não apenas o shell.
         with subprocess.Popen([str(launcher), str(script), "--force"], cwd=agent_dir,
-                              env={**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
+                              env={**{k: v for k, v in os.environ.items() if not k.upper().startswith("PERL")},
+                                   "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                               creationflags=subprocess.CREATE_NO_WINDOW) as agent:
             try:
@@ -192,6 +203,7 @@ def install_agent(msi, checksum, config, notify):
                 verificar_assinatura_msi(copia, checksum)
                 msi = Path(shutil.copyfile(copia, DATA_DIR / copia.name))
             if service_status() is None:
+                criar_chave_do_agente()
                 notify("Instalando o serviço do GLPI Agent.")
                 result = subprocess.run([str(SYSTEM32 / "msiexec.exe"), "/i", str(msi), "/qn", "/norestart",
                                          "EXECMODE=1", "RUNNOW=0", "NO_HTTPD=1", "NO_SSL_CHECK=0",

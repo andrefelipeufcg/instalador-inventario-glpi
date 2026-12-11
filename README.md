@@ -79,7 +79,7 @@ $env:SSL_CERT_FILE = "$PWD\private-dev\localhost.crt"
 .\.venv\Scripts\python.exe main.py
 ```
 
-Clique em instalar. A janela oferece dois caminhos: **Abrir o portal neste computador** (link já com o código) ou, em outro dispositivo, abrir o endereço do portal e colar o código com o botão **Copiar código**. Para o primeiro caminho no teste local, entre antes em `https://localhost:8443/dev-login/dev-sti` no mesmo navegador, porque o login Google não existe no portal de teste. Depois do teste, refaça o `build.ps1` com o endereço real antes de gerar o EXE. `--reset` recria `private-dev/`.
+Clique em instalar. A janela oferece dois caminhos: **Abrir o portal neste computador** (link já com o código) ou, em outro dispositivo, abrir o endereço do portal e colar o código com o botão **Copiar código**. Para o primeiro caminho no teste local, entre antes em `https://localhost:8443/dev-login/dev-sti` numa janela InPrivate do Edge e mantenha-a aberta, porque o login Google não existe no portal de teste. Depois do teste, refaça o `build.ps1` com o endereço real antes de gerar o EXE. `--reset` recria `private-dev/`.
 
 ## 3. Gerar e distribuir o instalador pelo GitHub
 
@@ -112,12 +112,14 @@ Compress-Archive dist\InstaladorGLPI\* InstaladorGLPI-Windows-x64.zip -Force
 
 1. Baixe o ZIP oficial, confira a origem e extraia **a pasta inteira** em `C:\Program Files\InstaladorGLPI` (ou em outra pasta que só administradores possam alterar) no PC do setor.
 2. Execute `InstaladorGLPI.exe` e autorize a elevação do Windows. Clique em **Instalar ou reconfigurar agente**.
-3. No celular ou notebook do técnico, abra o endereço institucional conhecido do portal, faça login com Google e informe o código exibido no PC. Confira código e nome do computador antes de escolher o destino.
+3. No celular ou notebook do técnico (ou, no próprio PC, pelo botão que abre uma janela InPrivate do Edge), abra o endereço institucional conhecido do portal, faça login com Google e informe o código exibido no PC. Confira código e nome do computador antes de escolher o destino.
 4. Selecione o setor e aprove. O PC recebe somente o servidor, a etiqueta e o par daquela unidade por HTTPS. O código do técnico e o identificador privado da máquina têm funções distintas.
 5. Aguarde a instalação. O EXE verifica o hash e a assinatura do MSI, instala o serviço quando ausente, interrompe o serviço para aplicar a configuração e grava o par e a etiqueta em uma transação do Registro x64. A chave nativa fica com acesso para SYSTEM e Administradores. O segredo permanece legível pelas identidades privilegiadas que precisam usá-lo. O programa evita passá-lo na linha de comando do MSI. Ele solicita o primeiro inventário e inicia o serviço para os próximos. Uma cópia do MSI fica em `C:\Program Files\InstaladorGLPI-Dados` para reparos pelo Windows Installer; apague a pasta somente depois de desinstalar o agente.
 6. Confira a chegada no GLPI pelo horário e identificador do ativo. Serviço iniciado e inventário recebido são verificações diferentes. Se a rede estava indisponível, acompanhe a próxima comunicação do agente.
 
 **Máquinas já instaladas e rotação.** O botão reconfigura o serviço existente. Use com o agente oficial Windows x64 compatível com OAuth, instalado como LocalSystem. Para padronizar a versão de um agente preexistente, use o MSI homologado pelo procedimento de atualização da Infra. Ao rotacionar um segredo, crie o novo par no GLPI, atualize o arquivo no cofre e reautorize os PCs do lote. Confirme os envios e revogue o par antigo. A troca no cofre vale imediatamente para novas autorizações. A atualização automática de máquinas já configuradas depende do canal de gestão da Infra.
+
+**Onde as credenciais ficam.** O instalador recebe o par por HTTPS, sem seguir redirecionamentos, mantém em memória e grava só na chave `HKLM\SOFTWARE\GLPI-Agent`, com acesso para SYSTEM e Administradores. Não vai para arquivos, argumentos de processo nem para o log do instalador. O GLPI Agent precisa ler o valor em texto, portanto qualquer administrador local do PC também consegue lê-lo, e o par é o mesmo em todos os PCs do bloco: restrinja os IPs do cliente OAuth e rotacione o segredo quando um PC for descartado ou mudar de responsável. A desinstalação do agente pode deixar a chave: apague-a ao descartar o PC.
 
 ## Verificação de desenvolvimento
 
