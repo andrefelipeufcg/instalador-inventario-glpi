@@ -16,6 +16,7 @@ class NoRedirect(HTTPRedirectHandler):
 
 CREATE_ATTEMPTS = 4
 POLL_SECONDS = 5
+SERVER_ERROR_SECONDS = 300
 REFUSALS = {
     "queue_full": "A fila de aprovação do GLPI está cheia.",
     "origin_queue_full": "Há muitas solicitações pendentes a partir desta rede.",
@@ -91,6 +92,7 @@ def obtain_config(portal, notify, cancelled, on_code=None):
         seconds = min(3600, int(pending["expires_in"]))
         notify(f"Aprove a solicitação no GLPI em até {seconds // 60} minutos.")
         deadline = time.monotonic() + seconds
+        server_error_since = None
         while time.monotonic() < deadline and not cancelled():
             time.sleep(POLL_SECONDS + random.random())
             if cancelled():
@@ -98,10 +100,19 @@ def obtain_config(portal, notify, cancelled, on_code=None):
             try:
                 status, config = post("/api/claim", {}, pending["device"])
             except HTTPError as exc:
-                if exc.code not in (429, 502, 504):
+                if exc.code not in (429, 500, 502, 503, 504):
                     raise
+                if exc.code != 429:
+                    minutes = SERVER_ERROR_SECONDS // 60
+                    if server_error_since is None:
+                        server_error_since = time.monotonic()
+                        notify(f"O GLPI respondeu com erro {exc.code}. Novas tentativas por até {minutes} minutos.")
+                    elif time.monotonic() - server_error_since >= SERVER_ERROR_SECONDS:
+                        raise ValueError(f"O GLPI respondeu com erro por {minutes} minutos seguidos. "
+                                         "Tente novamente mais tarde.") from None
                 wait(min(60, retry_after(exc, 15)), cancelled)
                 continue
+            server_error_since = None
             if status == 200:
                 return config
             if status != 202:

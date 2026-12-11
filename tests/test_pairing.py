@@ -85,3 +85,26 @@ class PairingTests(unittest.TestCase):
         claimed = self.reply(b'{"tag":"t"}', 200)
         config = self.run_pairing([created, self.refused("rate_limit", "5"), claimed], [])
         self.assertEqual((config["tag"], self.calls), ("t", 3))
+
+    def test_temporary_server_errors_while_waiting_do_not_end_the_request(self):
+        created = self.reply(b'{"device":"d","code":"ABCDE-FGH23","expires_in":600}', 201)
+        claimed = self.reply(b'{"tag":"t"}', 200)
+        errors = [HTTPError("https://glpi.test/api/claim", code, "Erro", {}, None) for code in (500, 503)]
+        config = self.run_pairing([created, *errors, claimed], [])
+        self.assertEqual((config["tag"], self.calls), ("t", 4))
+
+    def test_persistent_server_error_ends_the_wait_within_minutes(self):
+        created = self.reply(b'{"device":"d","code":"ABCDE-FGH23","expires_in":3600}', 201)
+        errors = [HTTPError("https://glpi.test/api/claim", 500, "Erro", {}, None) for _ in range(200)]
+        clock, messages = [0.0], []
+
+        def sleep(seconds):
+            clock[0] += seconds
+
+        with patch("pairing.build_opener") as opener, patch("pairing.time.sleep", side_effect=sleep), \
+                patch("pairing.time.monotonic", side_effect=lambda: clock[0]):
+            opener.return_value.open.side_effect = [created, *errors]
+            with self.assertRaisesRegex(ValueError, "5 minutos seguidos"):
+                obtain_config("https://glpi.test/plugins/x", messages.append, lambda: False)
+        self.assertLess(clock[0], 400)
+        self.assertEqual(sum("erro 500" in m for m in messages), 1)
