@@ -63,6 +63,12 @@ Remove-Item -LiteralPath $zip, (Join-Path $pasta 'pacote') -Recurse -Force
 exit $processo.ExitCode
 ```
 
+Se a rotina só aceitar comandos do **Prompt de Comando (cmd)**, salve o bloco acima como arquivo `.ps1` e chame-o com:
+
+```bat
+powershell -ExecutionPolicy Bypass -File "<caminho-do-script>.ps1"
+```
+
 Uma GPO de distribuição que instala **só o MSI oficial** é uma alternativa para instalar o serviço, mas não cria solicitação no plugin nem aplica automaticamente a configuração autorizada. Não é um substituto para este roteiro.
 
 Ao **atualizar** com o MSI oficial um agente já configurado (por GPO, Intune ou outro meio), execute na mesma rotina, logo depois, `InstaladorGLPI<tag>.exe --aplicar-configuracao --log-file <caminho-do-log>` a partir da pasta protegida do pacote. Esse modo não contata o portal e mantém a configuração.

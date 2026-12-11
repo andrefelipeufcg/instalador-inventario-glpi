@@ -18,7 +18,7 @@ O agente envia o inventário ao GLPI por HTTPS, com verificação do certificado
 ## Requisitos
 
 - Windows x64 e uma conta de administrador.
-- Pacote completo (`InstaladorGLPI<tag>.exe` e a pasta `_internal`) extraído em `C:\Program Files\InstaladorGLPI` ou em outra pasta que só administradores possam alterar. Em outra pasta, o instalador não continua.
+- Pacote completo (`InstaladorGLPI<tag>.exe` e a pasta `_internal`) extraído em `C:\Program Files\InstaladorGLPI` (recomendado) ou em outra pasta que só administradores ou a própria conta que executa o instalador possam alterar. Em outra pasta, o instalador não continua.
 - Acesso HTTPS do computador ao GLPI do ambiente do pacote (rede institucional ou VPN).
 - No plugin do GLPI: **Aceitar solicitações** ligado, bloco de destino ativo e associado a um cliente OAuth, e perfil do técnico liberado para o bloco.
 - Se o GLPI Agent já estiver instalado: versão oficial x64, com o serviço na conta LocalSystem. Com outra conta de serviço, o instalador para e pede apoio à Infra.

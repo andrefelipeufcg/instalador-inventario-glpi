@@ -18,6 +18,14 @@ Baixe o arquivo `instalar-silencioso-producao.ps1` da release **Latest**, na se�
 powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\Downloads\instalar-silencioso-producao.ps1"
 ```
 
+No **Prompt de Comando (cmd) como administrador**, use:
+
+```bat
+powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\Downloads\instalar-silencioso-producao.ps1"
+```
+
+Se o terminal de administrador foi aberto com outra conta, troque `$env:USERPROFILE` ou `%USERPROFILE%` pelo caminho completo da sua pasta, por exemplo `C:\Users\<usuário>\Downloads`.
+
 Se uma antiga tag `v0.0.0-teste-hom...` estiver marcada como **Latest**, o roteiro interrompe a execução. O repositório e o ZIP precisam estar acessíveis publicamente. A comparação do SHA-256 verifica se o ZIP baixado corresponde ao publicado, mas não substitui a assinatura do executável.
 
 ## 3. Aprove e confira o resultado
