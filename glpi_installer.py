@@ -1,9 +1,12 @@
 """Instalação x64 e configuração atômica da chave nativa do GLPI Agent."""
 import hashlib
 import os
+import shutil
 import subprocess
+import sys
 import winreg
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
 import win32api
@@ -15,9 +18,18 @@ import win32serviceutil
 import win32transaction
 import winerror
 import pywintypes
+import ntsecuritycon
 from win32com.shell import shell, shellcon
 
-SYSTEM32 = Path(os.environ["SystemRoot"]) / "System32"
+SYSTEM32 = Path(win32api.GetSystemDirectory())
+# Pasta persistente: guarda o MSI usado na instalação (origem de reparos) e a trava de execução.
+DATA_DIR = Path(shell.SHGetFolderPath(0, shellcon.CSIDL_PROGRAM_FILES, 0, 0)) / "InstaladorGLPI-Dados"
+# SYSTEM, Administradores, TrustedInstaller e OWNER RIGHTS.
+CONTAS_ADMIN = ("S-1-5-18", "S-1-5-32-544",
+                "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464", "S-1-3-4")
+ALTERACAO = (ntsecuritycon.FILE_WRITE_DATA | ntsecuritycon.FILE_APPEND_DATA | ntsecuritycon.FILE_DELETE_CHILD |
+             ntsecuritycon.DELETE | ntsecuritycon.WRITE_DAC | ntsecuritycon.WRITE_OWNER |
+             ntsecuritycon.GENERIC_WRITE | ntsecuritycon.GENERIC_ALL)
 SERVICE = "glpi-agent"
 KEY = r"SOFTWARE\GLPI-Agent"
 INVENTORY_TIMEOUT = 120
@@ -39,6 +51,36 @@ def verificar_assinatura_msi(msi, expected):
                             capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
     if result.returncode:
         raise ValueError("O Windows não confirmou uma assinatura válida de TECLIB SAS no MSI.")
+
+
+def pasta_administrativa(caminho):
+    """Indica se só contas administrativas ou a conta atual podem alterar a pasta."""
+    token = win32security.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
+    contas = [win32security.ConvertStringSidToSid(sid) for sid in CONTAS_ADMIN]
+    contas.append(win32security.GetTokenInformation(token, win32security.TokenUser)[0])
+    try:
+        sd = win32security.GetNamedSecurityInfo(
+            str(caminho), win32security.SE_FILE_OBJECT,
+            win32security.OWNER_SECURITY_INFORMATION | win32security.DACL_SECURITY_INFORMATION)
+    except pywintypes.error:
+        return False
+    dacl = sd.GetSecurityDescriptorDacl()
+    if dacl is None or sd.GetSecurityDescriptorOwner() not in contas:
+        return False
+    for index in range(dacl.GetAceCount()):
+        ace = dacl.GetAce(index)
+        tipo, flags = ace[0]
+        if (tipo == ntsecuritycon.ACCESS_ALLOWED_ACE_TYPE and not flags & ntsecuritycon.INHERIT_ONLY_ACE
+                and ace[1] & ALTERACAO and ace[-1] not in contas):
+            return False
+    return True
+
+
+def pacote_em_pasta_administrativa():
+    if not getattr(sys, "frozen", False):
+        return True
+    base = Path(sys.executable).resolve().parent
+    return all(map(pasta_administrativa, (base.parent, base, Path(sys._MEIPASS))))
 
 
 def agent_settings(config):
@@ -128,8 +170,13 @@ def install_agent(msi, checksum, config, notify):
         if win32event.WaitForSingleObject(mutex, 0) not in (0, 128):
             raise ValueError("Outra configuração do agente está em andamento.")
         try:
+            DATA_DIR.mkdir(exist_ok=True)
             notify("Verificando a integridade e o editor do MSI.")
-            verificar_assinatura_msi(msi, checksum)
+            # O MSI é verificado numa pasta temporária restrita e só então vai para a cópia persistente.
+            with TemporaryDirectory(prefix="verificacao-", dir=DATA_DIR, ignore_cleanup_errors=True) as pasta:
+                copia = Path(shutil.copy(msi, pasta))
+                verificar_assinatura_msi(copia, checksum)
+                msi = Path(shutil.copyfile(copia, DATA_DIR / copia.name))
             if service_status() is None:
                 notify("Instalando o serviço do GLPI Agent.")
                 result = subprocess.run([str(SYSTEM32 / "msiexec.exe"), "/i", str(msi), "/qn", "/norestart",

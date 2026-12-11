@@ -56,7 +56,9 @@ $NomeZip = 'InstaladorGLPI-Windows-x64.zip'
     }
     $shaEsperado = $asset.digest.Substring(7)
 
-    $pasta = Join-Path $env:TEMP "GLPI-$([guid]::NewGuid().ToString('N'))"
+    $base = Join-Path $env:ProgramFiles 'InstaladorGLPI'
+    New-Item -ItemType Directory -Path $base -Force | Out-Null
+    $pasta = Join-Path $base ([guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $pasta | Out-Null
     $zip = Join-Path $pasta $NomeZip
     $extraido = Join-Path $pasta 'pacote'
@@ -97,6 +99,8 @@ $NomeZip = 'InstaladorGLPI-Windows-x64.zip'
     } until ($terminou)
 
     $codigo = $processo.ExitCode
+    # O pacote não é mais necessário; o log permanece na mesma pasta.
+    Remove-Item -LiteralPath $zip, $extraido -Recurse -Force -ErrorAction SilentlyContinue
     Write-Host "Instalador encerrado. Código de saída: $codigo"
     if ($codigo -eq 0) {
         Write-Host 'Agente instalado ou reconfigurado. Confira no GLPI se o inventário chegou.'

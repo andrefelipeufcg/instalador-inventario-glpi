@@ -1,4 +1,5 @@
 import os
+import tempfile
 import unittest
 import uuid
 from pathlib import Path
@@ -13,6 +14,8 @@ class WindowsTests(unittest.TestCase):
     def setUp(self):
         self.config = {"tag": "STI-AA", "server": "https://glpi.example.test/front/inventory.php",
                        "client_id": "client", "client_secret": "fake-sensitive"}
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(installer, "DATA_DIR", folder / "dados"))
 
     def test_invalid_target(self):
         for bad in ("http://glpi.example.test", "https://u:p@glpi.example.test", "https://a,https://b"):
@@ -23,10 +26,23 @@ class WindowsTests(unittest.TestCase):
         with patch.object(installer, "service_status", return_value=None), patch.object(installer, "verificar_assinatura_msi"), patch.object(installer.subprocess, "run") as run:
             run.return_value.returncode = 1603
             with self.assertRaisesRegex(ValueError, "1603"):
-                installer.install_agent(Path("sample.msi"), "digest", self.config, lambda _: None)
+                installer.install_agent(Path(__file__), "digest", self.config, lambda _: None)
             args = run.call_args.args[0]
+            copia = Path(args[2])
+            self.assertEqual((copia.name, copia.parent), (Path(__file__).name, installer.DATA_DIR))
+            self.assertEqual(list(installer.DATA_DIR.iterdir()), [copia])
             self.assertIn("RUNNOW=0", args)
             self.assertFalse(any("fake-sensitive" in arg or "OAUTH" in arg for arg in args))
+
+    def test_unverified_msi_keeps_previous_copy(self):
+        installer.DATA_DIR.mkdir()
+        previous = installer.DATA_DIR / Path(__file__).name
+        previous.write_text("anterior", encoding="utf-8")
+        with patch.object(installer, "verificar_assinatura_msi", side_effect=ValueError("hash")):
+            with self.assertRaisesRegex(ValueError, "hash"):
+                installer.install_agent(Path(__file__), "digest", self.config, lambda _: None)
+        self.assertEqual(previous.read_text(encoding="utf-8"), "anterior")
+        self.assertEqual(list(installer.DATA_DIR.iterdir()), [previous])
 
     def test_registry_properties(self):
         pairs = installer.agent_settings(self.config)
@@ -77,3 +93,5 @@ class WindowsTests(unittest.TestCase):
         self.assertEqual(winreg.QueryValueEx(key, "tag")[0], "STI-AA")
         self.assertEqual(winreg.QueryValueEx(key, "oauth-client-secret")[0], "fake-sensitive")
 
+    def test_program_files_is_administrative_folder(self):
+        self.assertTrue(installer.pasta_administrativa(Path(os.environ["ProgramFiles"])))

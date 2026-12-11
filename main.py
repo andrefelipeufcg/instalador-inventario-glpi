@@ -14,8 +14,10 @@ from PyQt5.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, QL
                              QPlainTextEdit, QRadioButton, QStackedWidget, QVBoxLayout, QWidget)
 
 from config_manager import public_config
-from glpi_installer import install_agent
+from glpi_installer import install_agent, pacote_em_pasta_administrativa
 from pairing import obtain_config
+
+ORIENTACAO_PASTA = r"Extraia o pacote do instalador em C:\Program Files\InstaladorGLPI e execute novamente."
 
 
 class InstallThread(QThread):
@@ -229,14 +231,16 @@ def perform_silent_install(notify):
     if not ctypes.windll.shell32.IsUserAnAdmin():
         notify("Falha: execute o instalador com privilégios administrativos.")
         return 2
+    if not pacote_em_pasta_administrativa():
+        notify(f"Falha: {ORIENTACAO_PASTA}")
+        return 6
 
     notify("Conferindo o pacote e solicitando autorização ao portal.")
 
     def show_code(code, _portal, _machine):
         if not isinstance(code, str) or re.fullmatch(r"[A-Z0-9]{5}-[A-Z0-9]{5}", code) is None:
             raise ValueError("Código de aprovação inválido.")
-        notify(f"Solicitação enviada. Código de aprovação: {code}. "
-               "Aguardando aprovação no GLPI (até 10 minutos).")
+        notify(f"Solicitação enviada. Código de aprovação: {code}. Aguardando aprovação no GLPI (até 10 minutos).")
 
     try:
         portal, msi, checksum = public_config()
@@ -308,6 +312,9 @@ def main():
     app = QApplication(sys.argv)
     if not require_administrator():
         return 1
+    if not pacote_em_pasta_administrativa():
+        QMessageBox.critical(None, "Instalador de inventário · UFCG", ORIENTACAO_PASTA)
+        return 6
     window = MainWindow()
     window.show()
     return app.exec_()

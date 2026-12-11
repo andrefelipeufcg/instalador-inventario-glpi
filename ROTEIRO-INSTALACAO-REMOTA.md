@@ -33,19 +33,41 @@ No PC que será inventariado, siga o roteiro silencioso do ambiente escolhido na
 ### Intune ou outra ferramenta de gestão
 
 1. Empacote a versão aprovada, incluindo o executável e `_internal`. No Intune, use o formato de aplicativo Win32 (`.intunewin`).
-2. Configure a rotina para executar `InstaladorGLPI.exe --silent --log-file <caminho-do-log>` em contexto **Sistema** ou outro contexto administrativo aprovado. Use um caminho absoluto em uma pasta protegida, com nome de log único por execução. A pasta deve existir e o **arquivo** ainda não deve existir.
+2. Mantenha o pacote em uma pasta que só administradores possam alterar, como `C:\Program Files\InstaladorGLPI`. Configure a rotina para executar `InstaladorGLPI.exe --silent --log-file <caminho-do-log>` em contexto **Sistema** ou outro contexto administrativo aprovado. Use um caminho absoluto em uma pasta protegida, com nome de log único por execução. A pasta deve existir e o **arquivo** ainda não deve existir.
 3. O lançador usado pela ferramenta deve aguardar o instalador e devolver seu código de saída. Use um prazo que comporte os 10 minutos de autorização, mais o tempo de instalação e da tentativa de inventário. Não conte apenas com a presença do serviço: ele pode já estar instalado com configuração anterior.
 4. Atribua o pacote inicialmente a um grupo de teste com **um PC**. Depois que ele receber a política, acompanhe o log do computador ou, se tiver acesso, a fila do GLPI. Confira no console se a execução terminou e no GLPI se o inventário chegou.
 
 ### Active Directory / GPO
 
-A Infra pode usar uma GPO de computador, limitada a uma UO ou grupo de teste. Para manter o pareamento da UFCG, a ação deve executar o **pacote da UFCG** em modo silencioso, por exemplo por um script de inicialização gerenciado. Use um compartilhamento autorizado e somente leitura para os computadores que recebem o pacote; registre o resultado localmente e planeje o prazo de execução para não prender a inicialização do Windows enquanto se aguarda aprovação.
+A Infra pode usar uma GPO de computador, limitada a uma UO ou grupo de teste. Para manter o pareamento da UFCG, a ação deve executar o **pacote da UFCG** em modo silencioso, por exemplo por um script de inicialização gerenciado que copie o pacote para `C:\Program Files\InstaladorGLPI` e o execute a partir dessa pasta. Use um compartilhamento autorizado e somente leitura para os computadores que recebem o pacote; registre o resultado localmente e planeje o prazo de execução para não prender a inicialização do Windows enquanto se aguarda aprovação.
+
+Publique no compartilhamento o **ZIP** da release, não a pasta extraída, e grave no próprio script o SHA-256 aprovado. O script copia o ZIP para o disco local, confere, extrai e executa:
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$origem = '\\servidor\compartilhamento\InstaladorGLPI-Windows-x64.zip'
+$sha256 = '<SHA-256 do ZIP aprovado no piloto>'
+
+$base = Join-Path $env:ProgramFiles 'InstaladorGLPI'
+New-Item -ItemType Directory -Path $base -Force | Out-Null
+$pasta = Join-Path $base ([guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $pasta | Out-Null
+$zip = Join-Path $pasta 'pacote.zip'
+Copy-Item -LiteralPath $origem -Destination $zip
+if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha256) { throw 'ZIP diferente do aprovado.' }
+Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $pasta 'pacote')
+$exe = Join-Path $pasta 'pacote\InstaladorGLPI.exe'
+$log = Join-Path $pasta 'instalacao.log'
+$processo = Start-Process -FilePath $exe -ArgumentList "--silent --log-file `"$log`"" -PassThru -Wait
+Remove-Item -LiteralPath $zip, (Join-Path $pasta 'pacote') -Recurse -Force
+exit $processo.ExitCode
+```
 
 Uma GPO de distribuição que instala **só o MSI oficial** é uma alternativa para instalar o serviço, mas não cria solicitação no plugin nem aplica automaticamente a configuração autorizada. Não é um substituto para este roteiro.
 
 ### PowerShell Remoting (WinRM)
 
-Use esta opção apenas se a Infra já oferece o acesso remoto institucional e concedeu autorização administrativa para o PC de teste. Na sessão autorizada, disponibilize o pacote inteiro no PC de destino, inicie o mesmo executável em modo silencioso e aguarde o resultado sem encerrar a sessão durante a instalação. O caminho do executável e do log é **do computador remoto**, não o da sua máquina. Não é necessário mudar políticas de acesso remoto ou expor o WinRM à internet para este piloto.
+Use esta opção apenas se a Infra já oferece o acesso remoto institucional e concedeu autorização administrativa para o PC de teste. Na sessão autorizada, copie o pacote inteiro para uma pasta nova em `C:\Program Files\InstaladorGLPI`, criada pela própria sessão administrativa, inicie o executável a partir dela em modo silencioso e aguarde o resultado sem encerrar a sessão durante a instalação. O caminho do executável e do log é **do computador remoto**, não o da sua máquina. Não é necessário mudar políticas de acesso remoto ou expor o WinRM à internet para este piloto.
 
 Sem um canal de gestão aprovado ou acesso remoto já autorizado, use a opção iniciada pelo técnico no próprio PC. Copiar o pacote, sozinho, não o executa.
 
@@ -65,6 +87,7 @@ Sem um canal de gestão aprovado ou acesso remoto já autorizado, use a opção 
 | `3` | Confira o pacote completo, a conexão com o portal e o prazo da autorização. |
 | `4` | Consulte a última etapa do log para identificar a falha de instalação ou configuração. |
 | `5` | Confira se a pasta do log existe, se há permissão de escrita e se o arquivo já existe. |
+| `6` | Extraia o pacote em `C:\Program Files\InstaladorGLPI` ou em outra pasta que só administradores possam alterar. |
 
 Em **Ativos > Computadores**, confirme se o **horário do último inventário** avançou, principalmente se o PC já estava cadastrado. Se o log do agente indicar `401` ao solicitar o token OAuth, confirme o cliente do bloco e a restrição de IP antes de reinstalar.
 

@@ -39,6 +39,12 @@ class SilentTests(unittest.TestCase):
         self.pair.assert_not_called()
         self.install.assert_not_called()
 
+    def test_package_folder_guidance_has_distinct_exit_code(self):
+        with patch.object(installer, "pacote_em_pasta_administrativa", return_value=False):
+            self.assertEqual(installer.main(), 6)
+        self.pair.assert_not_called()
+        self.install.assert_not_called()
+
     def test_failed_pairing_does_not_install(self):
         self.pair.side_effect = ValueError("Solicitacao expirada")
         self.assertEqual(installer.main(), 3)
