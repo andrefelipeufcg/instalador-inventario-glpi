@@ -17,6 +17,7 @@ from authlib.integrations.base_client.errors import OAuthError
 from flask import Flask, abort, redirect, render_template, request, session, url_for
 
 TTL = 600
+SESSION_MAX_AGE = 8 * 3600
 ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 
 
@@ -80,6 +81,11 @@ def create_app():
         if not session.get("csrf") or not secrets.compare_digest(session["csrf"], request.form.get("csrf", "")):
             abort(403)
 
+    @app.before_request
+    def limit_session_age():
+        if "sub" in session and time.time() - session.get("login_at", 0) > SESSION_MAX_AGE:
+            session.clear()
+
     @app.after_request
     def security_headers(response):
         response.headers.update({"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
@@ -105,8 +111,14 @@ def create_app():
         if user.get("hd", "").lower() != domain or user.get("email_verified") is not True or not user.get("sub"):
             abort(403)
         session.permanent = True
-        session.update(sub=user["sub"], csrf=secrets.token_urlsafe(32))
+        session.update(sub=user["sub"], csrf=secrets.token_urlsafe(32), login_at=int(time.time()))
         return redirect(url_for("home", codigo=clean_code(next_code) or None))
+
+    @app.post("/logout")
+    def logout():
+        validate_form()
+        session.clear()
+        return redirect(url_for("home"))
 
     @app.get("/aprove")
     @app.get("/")

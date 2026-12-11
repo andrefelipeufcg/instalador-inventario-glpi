@@ -39,6 +39,47 @@ class SilentTests(unittest.TestCase):
         self.pair.assert_not_called()
         self.install.assert_not_called()
 
+    def test_package_folder_guidance_has_distinct_exit_code(self):
+        with patch.object(installer, "pacote_em_pasta_administrativa", return_value=False):
+            self.assertEqual(installer.main(), 6)
+        self.pair.assert_not_called()
+        self.install.assert_not_called()
+
+    def test_desktop_check_blocks_opening(self):
+        area = Mock()
+        sid = Mock(GetSubAuthorityCount=Mock(return_value=1), GetSubAuthority=Mock(return_value=0x3000))
+        with patch.object(installer.win32com.client, "Dispatch") as dispatch, \
+                patch.object(installer.win32process, "GetWindowThreadProcessId", return_value=(1, 2)), \
+                patch.object(installer.win32api, "OpenProcess"), \
+                patch.object(installer.win32security, "OpenProcessToken"), \
+                patch.object(installer.win32security, "GetTokenInformation", return_value=(sid, 0)):
+            dispatch.return_value.FindWindowSW.return_value = area
+            self.assertFalse(installer.abrir_pela_sessao("https://glpi.test/aprove"))
+        area._oleobj_.QueryInterface.assert_not_called()
+
+    def test_without_explorer_reports_that_nothing_was_opened(self):
+        with patch.object(installer.win32com.client, "Dispatch", side_effect=installer.pythoncom.com_error):
+            self.assertFalse(installer.abrir_pela_sessao("https://glpi.test/aprove"))
+
+    @unittest.skipUnless(os.environ.get("INTEGRACAO_SESSAO") == "1", "Abre um processo na área de trabalho")
+    def test_portal_opens_in_the_user_session(self):
+        # A pasta de self.log_file só aceita o próprio processo; o novo processo grava na pasta temporária do usuário.
+        saida = Path(os.environ["TEMP"]) / f"whoami-{os.getpid()}.csv"
+        self.addCleanup(saida.unlink, missing_ok=True)
+        self.assertTrue(installer.abrir_pela_sessao("cmd.exe", f'/c whoami /groups /fo csv > "{saida}"', 0))
+        for _ in range(80):
+            if saida.exists() and "S-1-16-" in saida.read_text(encoding="mbcs", errors="replace"):
+                break
+            installer.Event().wait(0.25)
+        texto = saida.read_text(encoding="mbcs", errors="replace")
+        self.assertIn("S-1-16-8192", texto)
+
+    def test_frozen_executable_uses_packaged_settings(self):
+        with patch.object(installer.sys, "frozen", True, create=True), \
+                patch.dict(installer.os.environ, {"SSL_CERT_FILE": "x"}):
+            installer.limpar_ambiente()
+            self.assertNotIn("SSL_CERT_FILE", installer.os.environ)
+
     def test_failed_pairing_does_not_install(self):
         self.pair.side_effect = ValueError("Solicitacao expirada")
         self.assertEqual(installer.main(), 3)
@@ -70,6 +111,34 @@ class SilentTests(unittest.TestCase):
         self.assertEqual(installer.main(), 3)
         self.assertNotIn(bearer, self.log_file.read_text(encoding="utf-8"))
         self.install.assert_not_called()
+
+    def apply(self, *extra):
+        argv = ["InstaladorGLPI.exe", "--aplicar-configuracao", "--log-file", str(self.log_file), *extra]
+        with patch.object(installer.sys, "argv", argv):
+            return installer.main()
+
+    def test_apply_configuration_does_not_request_authorization(self):
+        with patch.object(installer, "aplicar_configuracao") as apply:
+            self.assertEqual(self.apply(), 0)
+        apply.assert_called_once()
+        self.pair.assert_not_called()
+        self.install.assert_not_called()
+
+    def test_apply_configuration_without_agent_has_distinct_exit_code(self):
+        with patch.object(installer, "aplicar_configuracao", side_effect=FileNotFoundError):
+            self.assertEqual(self.apply(), 7)
+        self.assertIn("não encontrado", self.log_file.read_text(encoding="utf-8"))
+
+    def test_unconfirmed_configuration_keeps_credentials_with_distinct_exit_code(self):
+        erro = installer.ConfiguracaoNaoConfirmada("Nada foi removido.")
+        with patch.object(installer, "aplicar_configuracao", side_effect=erro):
+            self.assertEqual(self.apply(), 8)
+        self.assertIn("credenciais foram mantidas", self.log_file.read_text(encoding="utf-8"))
+
+    def test_apply_configuration_and_silent_are_exclusive(self):
+        with patch.object(installer, "aplicar_configuracao") as apply:
+            self.assertEqual(self.apply("--silent"), 1)
+        apply.assert_not_called()
 
     def test_existing_log_is_not_overwritten(self):
         self.log_file.write_text("anterior", encoding="utf-8")

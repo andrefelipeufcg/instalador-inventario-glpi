@@ -1,5 +1,6 @@
 """Cliente HTTPS da API. Nunca encaminha o bearer para redirecionamentos."""
 import json
+import random
 import socket
 import ssl
 import time
@@ -11,6 +12,39 @@ from urllib.parse import urlsplit
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
+
+
+CREATE_ATTEMPTS = 4
+POLL_SECONDS = 5
+SERVER_ERROR_SECONDS = 300
+REFUSALS = {
+    "queue_full": "A fila de aprovação do GLPI está cheia.",
+    "origin_queue_full": "Há muitas solicitações pendentes a partir desta rede.",
+    "rate_limit": "Muitas solicitações a partir desta rede em pouco tempo.",
+    "busy": "O GLPI está ocupado registrando outras solicitações.",
+}
+
+
+def retry_after(error, default):
+    try:
+        return max(1, min(600, int(error.headers.get("Retry-After"))))
+    except (AttributeError, TypeError, ValueError):
+        return default
+
+
+def refusal_message(error):
+    try:
+        return REFUSALS[json.loads(error.read(2048))["reason"]]
+    except (AttributeError, KeyError, OSError, TypeError, ValueError):
+        return "O GLPI recusou temporariamente a solicitação."
+
+
+def wait(seconds, cancelled):
+    for _ in range(int(seconds)):
+        if cancelled():
+            return False
+        time.sleep(1)
+    return not cancelled()
 
 
 def obtain_config(portal, notify, cancelled, on_code=None):
@@ -35,18 +69,50 @@ def obtain_config(portal, notify, cancelled, on_code=None):
 
     claiming = False
     try:
-        _, pending = post("/api/requests", {"machine": socket.gethostname()})
+        for attempt in range(1, CREATE_ATTEMPTS + 1):
+            try:
+                _, pending = post("/api/requests", {"machine": socket.gethostname()})
+                break
+            except HTTPError as exc:
+                if exc.code != 429:
+                    raise
+                message = refusal_message(exc)
+                if attempt == CREATE_ATTEMPTS:
+                    raise ValueError(f"{message} Tente novamente mais tarde.") from None
+                # A variação aleatória espalha as tentativas de computadores iniciados juntos.
+                delay = retry_after(exc, 60) + random.randint(0, 30)
+                notify(f"{message} Nova tentativa em {delay} segundos ({attempt} de {CREATE_ATTEMPTS - 1}).")
+                if not wait(delay, cancelled):
+                    raise ValueError("Autorização encerrada.") from None
         claiming = True
         if on_code:
             on_code(pending['code'], portal, socket.gethostname())
         else:
             notify(f"Abra {portal} no seu dispositivo. Informe {pending['code']} e confira o nome {socket.gethostname()}.")
-        deadline = time.monotonic() + min(600, int(pending["expires_in"]))
+        seconds = min(3600, int(pending["expires_in"]))
+        notify(f"Aprove a solicitação no GLPI em até {seconds // 60} minutos.")
+        deadline = time.monotonic() + seconds
+        server_error_since = None
         while time.monotonic() < deadline and not cancelled():
-            time.sleep(3)
+            time.sleep(POLL_SECONDS + random.random())
             if cancelled():
                 break
-            status, config = post("/api/claim", {}, pending["device"])
+            try:
+                status, config = post("/api/claim", {}, pending["device"])
+            except HTTPError as exc:
+                if exc.code not in (429, 500, 502, 503, 504):
+                    raise
+                if exc.code != 429:
+                    minutes = SERVER_ERROR_SECONDS // 60
+                    if server_error_since is None:
+                        server_error_since = time.monotonic()
+                        notify(f"O GLPI respondeu com erro {exc.code}. Novas tentativas por até {minutes} minutos.")
+                    elif time.monotonic() - server_error_since >= SERVER_ERROR_SECONDS:
+                        raise ValueError(f"O GLPI respondeu com erro por {minutes} minutos seguidos. "
+                                         "Tente novamente mais tarde.") from None
+                wait(min(60, retry_after(exc, 15)), cancelled)
+                continue
+            server_error_since = None
             if status == 200:
                 return config
             if status != 202:

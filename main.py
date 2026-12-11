@@ -1,6 +1,7 @@
 import argparse
 import ctypes
 import logging
+import os
 import re
 import sys
 from pathlib import Path
@@ -8,14 +9,58 @@ from tempfile import NamedTemporaryFile
 from threading import Event, Thread
 from time import strftime
 from urllib.parse import quote
-from PyQt5.QtCore import Qt, QThread, QTimer, QUrl, pyqtSignal
-from PyQt5.QtGui import QDesktopServices, QFont
+
+import pythoncom
+import pywintypes
+import win32api
+import win32con
+import win32process
+import win32security
+import win32com.client
+from win32com.shell import shell, shellcon
+from PyQt5.QtCore import Qt, QThread, QTimer, pyqtSignal
+from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
                              QPlainTextEdit, QRadioButton, QStackedWidget, QVBoxLayout, QWidget)
 
 from config_manager import public_config
-from glpi_installer import install_agent
+from glpi_installer import ConfiguracaoNaoConfirmada, aplicar_configuracao, install_agent, pacote_em_pasta_administrativa
 from pairing import obtain_config
+
+ORIENTACAO_PASTA = r"Extraia o pacote do instalador em C:\Program Files\InstaladorGLPI e execute novamente."
+CLSID_SHELL_WINDOWS = "{9BA05972-F6A8-11CF-A442-00A0C90A8F39}"
+SID_TOP_LEVEL_BROWSER = pywintypes.IID("{4C96BE40-915C-11CF-99D3-00AA004AE837}")
+SWC_DESKTOP, SWFO_NEEDDISPATCH = 8, 1
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+SECURITY_MANDATORY_HIGH_RID = 0x3000
+
+
+def limpar_ambiente():
+    """No executável, usa os plugins Qt do pacote e os certificados do repositório do Windows."""
+    if getattr(sys, "frozen", False):
+        for name in ("QT_QPA_PLATFORM_PLUGIN_PATH", "SSL_CERT_FILE", "SSL_CERT_DIR"):
+            os.environ.pop(name, None)
+
+
+def abrir_pela_sessao(alvo, parametros="", janela=1):
+    """Pede ao Explorer da sessão que abra o alvo (um endereço abre no navegador padrão).
+
+    Devolve False se não for possível."""
+    try:
+        area = win32com.client.Dispatch(CLSID_SHELL_WINDOWS).FindWindowSW(0, None, SWC_DESKTOP, 0, SWFO_NEEDDISPATCH)
+        processo = win32api.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False,
+                                        win32process.GetWindowThreadProcessId(area.HWND)[1])
+        token = win32security.OpenProcessToken(processo, win32con.TOKEN_QUERY)
+        sid = win32security.GetTokenInformation(token, win32security.TokenIntegrityLevel)[0]
+        if sid.GetSubAuthority(sid.GetSubAuthorityCount() - 1) >= SECURITY_MANDATORY_HIGH_RID:
+            return False
+        navegador = area._oleobj_.QueryInterface(pythoncom.IID_IServiceProvider).QueryService(
+            SID_TOP_LEVEL_BROWSER, shell.IID_IShellBrowser)
+        visao = navegador.QueryActiveShellView().GetItemObject(shellcon.SVGIO_BACKGROUND, pythoncom.IID_IDispatch)
+        win32com.client.Dispatch(visao).Application.ShellExecute(alvo, parametros, "", "open", janela)
+    except (pywintypes.error, pythoncom.com_error, AttributeError):
+        return False
+    return True
 
 
 class InstallThread(QThread):
@@ -149,8 +194,9 @@ class MainWindow(QWidget):
         self.status.hide()
         self.here_hint.setText(
             f"No GLPI, acesse Configurar > Instalador do inventário e informe o código {code}, "
-            "ou use o botão abaixo para abrir a tela de aprovação com o código preenchido. "
-            f"Entre com sua conta institucional e confira se o computador exibido é {machine}."
+            "ou use o botão abaixo para abrir a tela de aprovação, com o código preenchido, no navegador padrão. "
+            f"Entre com sua conta institucional, confira se o computador exibido é {machine} "
+            "e, ao terminar, clique em Sair no portal."
         )
         self.instructions.setText(
             "Em outro dispositivo, entre no GLPI com sua conta institucional. "
@@ -164,7 +210,11 @@ class MainWindow(QWidget):
         self.steps.show()
 
     def open_in_browser(self):
-        QDesktopServices.openUrl(QUrl(f"{self.portal_url}/aprove?codigo={quote(self.code_field.text())}"))
+        url = f"{self.portal_url}/aprove?codigo={quote(self.code_field.text())}"
+        if not abrir_pela_sessao(url):
+            QApplication.clipboard().setText(url)
+            self.here_hint.setText("Não foi possível abrir o navegador. "
+                                   "O endereço foi copiado: cole-o no navegador e, ao terminar, clique em Sair no portal.")
 
     def copy_code(self):
         QApplication.clipboard().setText(self.code_field.text())
@@ -229,14 +279,16 @@ def perform_silent_install(notify):
     if not ctypes.windll.shell32.IsUserAnAdmin():
         notify("Falha: execute o instalador com privilégios administrativos.")
         return 2
+    if not pacote_em_pasta_administrativa():
+        notify(f"Falha: {ORIENTACAO_PASTA}")
+        return 6
 
     notify("Conferindo o pacote e solicitando autorização ao portal.")
 
     def show_code(code, _portal, _machine):
         if not isinstance(code, str) or re.fullmatch(r"[A-Z0-9]{5}-[A-Z0-9]{5}", code) is None:
             raise ValueError("Código de aprovação inválido.")
-        notify(f"Solicitação enviada. Código de aprovação: {code}. "
-               "Aguardando aprovação no GLPI (até 10 minutos).")
+        notify(f"Solicitação enviada. Código de aprovação: {code}. Aguardando aprovação no GLPI.")
 
     try:
         portal, msi, checksum = public_config()
@@ -244,13 +296,19 @@ def perform_silent_install(notify):
             notify("Falha: MSI ausente. Extraia todo o ZIP oficial.")
             return 3
         config = obtain_config(portal, notify, lambda: False, show_code)
-    except (ValueError, OSError, KeyError, ImportError, TypeError):
+    except ValueError as exc:
+        notify(f"Falha na preparação ou autorização: {exc}")
+        return 3
+    except (OSError, KeyError, ImportError, TypeError):
         notify("Falha na preparação ou autorização. Confira o pacote, a conexão e se a solicitação ainda está válida.")
         return 3
 
     notify("Autorização recebida. Iniciando a instalação ou reconfiguração do agente.")
     try:
         install_agent(msi, checksum, config, notify)
+    except ValueError as exc:
+        notify(f"Falha ao instalar ou configurar o agente: {exc}")
+        return 4
     except Exception:
         notify("Falha ao instalar ou configurar o agente. Confira a última etapa registrada.")
         return 4
@@ -258,7 +316,30 @@ def perform_silent_install(notify):
     return 0
 
 
-def run_silent(log_file=None):
+def perform_apply_configuration(notify):
+    """Modo de manutenção: ajusta a chave do agente, sem portal nem credenciais."""
+    if not ctypes.windll.shell32.IsUserAnAdmin():
+        notify("Falha: execute o instalador com privilégios administrativos.")
+        return 2
+    if not pacote_em_pasta_administrativa():
+        notify(f"Falha: {ORIENTACAO_PASTA}")
+        return 6
+    try:
+        aplicar_configuracao(notify)
+    except FileNotFoundError:
+        notify("Falha: GLPI Agent x64 não encontrado neste computador.")
+        return 7
+    except ConfiguracaoNaoConfirmada:
+        notify("Falha: a configuração do agente não foi confirmada. As credenciais foram mantidas. "
+               "Execute novamente; se repetir, solicite apoio à Infra.")
+        return 8
+    except ValueError as exc:
+        notify(f"Falha: {exc}")
+        return 4
+    return 0
+
+
+def run_silent(log_file=None, acao=perform_silent_install):
     try:
         if log_file is None:
             stream = NamedTemporaryFile(mode="w", encoding="utf-8", prefix="InstaladorGLPI-", suffix=".log", delete=False)
@@ -283,7 +364,7 @@ def run_silent(log_file=None):
         progress = Thread(target=report_wait, daemon=True)
         progress.start()
         try:
-            result = perform_silent_install(notify)
+            result = acao(notify)
         except Exception:
             notify("Falha inesperada. Confira a última etapa registrada.")
             result = 4
@@ -295,19 +376,25 @@ def run_silent(log_file=None):
 
 
 def main():
-    if "--silent" in sys.argv[1:]:
+    limpar_ambiente()
+    if {"--silent", "--aplicar-configuracao"} & set(sys.argv[1:]):
         parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-        parser.add_argument("--silent", action="store_true")
+        modo = parser.add_mutually_exclusive_group()
+        modo.add_argument("--silent", action="store_true")
+        modo.add_argument("--aplicar-configuracao", action="store_true")
         parser.add_argument("--log-file")
         try:
             args = parser.parse_args()
         except SystemExit:
             return 1
-        return run_silent(args.log_file)
+        return run_silent(args.log_file, perform_apply_configuration if args.aplicar_configuracao else perform_silent_install)
 
-    app = QApplication(sys.argv)
+    app = QApplication(sys.argv[:1])
     if not require_administrator():
         return 1
+    if not pacote_em_pasta_administrativa():
+        QMessageBox.critical(None, "Instalador de inventário · UFCG", ORIENTACAO_PASTA)
+        return 6
     window = MainWindow()
     window.show()
     return app.exec_()
