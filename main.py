@@ -3,14 +3,21 @@ import ctypes
 import logging
 import os
 import re
-import subprocess
 import sys
-import winreg
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Event, Thread
 from time import strftime
 from urllib.parse import quote
+
+import pythoncom
+import pywintypes
+import win32api
+import win32con
+import win32process
+import win32security
+import win32com.client
+from win32com.shell import shell, shellcon
 from PyQt5.QtCore import Qt, QThread, QTimer, pyqtSignal
 from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
@@ -21,6 +28,11 @@ from glpi_installer import ConfiguracaoNaoConfirmada, aplicar_configuracao, inst
 from pairing import obtain_config
 
 ORIENTACAO_PASTA = r"Extraia o pacote do instalador em C:\Program Files\InstaladorGLPI e execute novamente."
+CLSID_SHELL_WINDOWS = "{9BA05972-F6A8-11CF-A442-00A0C90A8F39}"
+SID_TOP_LEVEL_BROWSER = pywintypes.IID("{4C96BE40-915C-11CF-99D3-00AA004AE837}")
+SWC_DESKTOP, SWFO_NEEDDISPATCH = 8, 1
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+SECURITY_MANDATORY_HIGH_RID = 0x3000
 
 
 def limpar_ambiente():
@@ -30,13 +42,23 @@ def limpar_ambiente():
             os.environ.pop(name, None)
 
 
-def abrir_em_janela_privada(url):
-    """Abre o endereço numa janela InPrivate do Edge; devolve False se não for possível."""
+def abrir_pela_sessao(alvo, parametros="", janela=1):
+    """Pede ao Explorer da sessão que abra o alvo (um endereço abre no navegador padrão).
+
+    Devolve False se não for possível."""
     try:
-        edge = winreg.QueryValue(winreg.HKEY_LOCAL_MACHINE,
-                                 r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe")
-        subprocess.Popen([edge, "--inprivate", url])
-    except OSError:
+        area = win32com.client.Dispatch(CLSID_SHELL_WINDOWS).FindWindowSW(0, None, SWC_DESKTOP, 0, SWFO_NEEDDISPATCH)
+        processo = win32api.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False,
+                                        win32process.GetWindowThreadProcessId(area.HWND)[1])
+        token = win32security.OpenProcessToken(processo, win32con.TOKEN_QUERY)
+        sid = win32security.GetTokenInformation(token, win32security.TokenIntegrityLevel)[0]
+        if sid.GetSubAuthority(sid.GetSubAuthorityCount() - 1) >= SECURITY_MANDATORY_HIGH_RID:
+            return False
+        navegador = area._oleobj_.QueryInterface(pythoncom.IID_IServiceProvider).QueryService(
+            SID_TOP_LEVEL_BROWSER, shell.IID_IShellBrowser)
+        visao = navegador.QueryActiveShellView().GetItemObject(shellcon.SVGIO_BACKGROUND, pythoncom.IID_IDispatch)
+        win32com.client.Dispatch(visao).Application.ShellExecute(alvo, parametros, "", "open", janela)
+    except (pywintypes.error, pythoncom.com_error, AttributeError):
         return False
     return True
 
@@ -172,8 +194,9 @@ class MainWindow(QWidget):
         self.status.hide()
         self.here_hint.setText(
             f"No GLPI, acesse Configurar > Instalador do inventário e informe o código {code}, "
-            "ou use o botão abaixo para abrir a tela de aprovação, com o código preenchido, numa janela InPrivate do Edge. "
-            f"Entre com sua conta institucional e confira se o computador exibido é {machine}."
+            "ou use o botão abaixo para abrir a tela de aprovação, com o código preenchido, no navegador padrão. "
+            f"Entre com sua conta institucional, confira se o computador exibido é {machine} "
+            "e, ao terminar, clique em Sair no portal."
         )
         self.instructions.setText(
             "Em outro dispositivo, entre no GLPI com sua conta institucional. "
@@ -188,9 +211,10 @@ class MainWindow(QWidget):
 
     def open_in_browser(self):
         url = f"{self.portal_url}/aprove?codigo={quote(self.code_field.text())}"
-        if not abrir_em_janela_privada(url):
+        if not abrir_pela_sessao(url):
             QApplication.clipboard().setText(url)
-            self.here_hint.setText("Endereço copiado. Cole numa janela anônima ou InPrivate do navegador.")
+            self.here_hint.setText("Não foi possível abrir o navegador. "
+                                   "O endereço foi copiado: cole-o no navegador e, ao terminar, clique em Sair no portal.")
 
     def copy_code(self):
         QApplication.clipboard().setText(self.code_field.text())

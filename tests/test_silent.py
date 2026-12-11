@@ -45,15 +45,34 @@ class SilentTests(unittest.TestCase):
         self.pair.assert_not_called()
         self.install.assert_not_called()
 
-    def test_portal_opens_in_private_window(self):
-        with patch.object(installer.winreg, "QueryValue", return_value="msedge.exe"), \
-                patch.object(installer.subprocess, "Popen") as popen:
-            self.assertTrue(installer.abrir_em_janela_privada("https://glpi.test/aprove"))
-        self.assertEqual(popen.call_args.args[0], ["msedge.exe", "--inprivate", "https://glpi.test/aprove"])
+    def test_desktop_check_blocks_opening(self):
+        area = Mock()
+        sid = Mock(GetSubAuthorityCount=Mock(return_value=1), GetSubAuthority=Mock(return_value=0x3000))
+        with patch.object(installer.win32com.client, "Dispatch") as dispatch, \
+                patch.object(installer.win32process, "GetWindowThreadProcessId", return_value=(1, 2)), \
+                patch.object(installer.win32api, "OpenProcess"), \
+                patch.object(installer.win32security, "OpenProcessToken"), \
+                patch.object(installer.win32security, "GetTokenInformation", return_value=(sid, 0)):
+            dispatch.return_value.FindWindowSW.return_value = area
+            self.assertFalse(installer.abrir_pela_sessao("https://glpi.test/aprove"))
+        area._oleobj_.QueryInterface.assert_not_called()
 
-    def test_without_edge_reports_that_nothing_was_opened(self):
-        with patch.object(installer.winreg, "QueryValue", side_effect=OSError):
-            self.assertFalse(installer.abrir_em_janela_privada("https://glpi.test/aprove"))
+    def test_without_explorer_reports_that_nothing_was_opened(self):
+        with patch.object(installer.win32com.client, "Dispatch", side_effect=installer.pythoncom.com_error):
+            self.assertFalse(installer.abrir_pela_sessao("https://glpi.test/aprove"))
+
+    @unittest.skipUnless(os.environ.get("INTEGRACAO_SESSAO") == "1", "Abre um processo na área de trabalho")
+    def test_portal_opens_in_the_user_session(self):
+        # A pasta de self.log_file só aceita o próprio processo; o novo processo grava na pasta temporária do usuário.
+        saida = Path(os.environ["TEMP"]) / f"whoami-{os.getpid()}.csv"
+        self.addCleanup(saida.unlink, missing_ok=True)
+        self.assertTrue(installer.abrir_pela_sessao("cmd.exe", f'/c whoami /groups /fo csv > "{saida}"', 0))
+        for _ in range(80):
+            if saida.exists() and "S-1-16-" in saida.read_text(encoding="mbcs", errors="replace"):
+                break
+            installer.Event().wait(0.25)
+        texto = saida.read_text(encoding="mbcs", errors="replace")
+        self.assertIn("S-1-16-8192", texto)
 
     def test_frozen_executable_uses_packaged_settings(self):
         with patch.object(installer.sys, "frozen", True, create=True), \
