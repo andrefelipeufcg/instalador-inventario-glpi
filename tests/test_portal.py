@@ -2,6 +2,7 @@ import json
 import os
 import sqlite3
 import tempfile
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -40,7 +41,7 @@ class PairingTests(unittest.TestCase):
 
     def sign_in(self, subject):
         with self.client.session_transaction(base_url=ORIGIN) as session:
-            session.update(sub=subject, csrf="fixture")
+            session.update(sub=subject, csrf="fixture", login_at=time.time())
 
     def post(self, route, **kwargs):
         return self.client.post(route, base_url=ORIGIN, **kwargs)
@@ -118,6 +119,17 @@ class PairingTests(unittest.TestCase):
         self.assertEqual(sorted(results), [200, 410])
 
 
+
+    def test_logout_ends_session(self):
+        self.assertEqual(self.post("/logout", data={"csrf": "fixture"}).status_code, 302)
+        page = self.client.get("/", base_url=ORIGIN).get_data(as_text=True)
+        self.assertIn("/login", page)
+
+    def test_session_has_maximum_age(self):
+        with self.client.session_transaction(base_url=ORIGIN) as session:
+            session["login_at"] = time.time() - 9 * 3600
+        page = self.client.get("/", base_url=ORIGIN).get_data(as_text=True)
+        self.assertIn("/login", page)
 
     def test_area_then_block_selection(self):
         pair = self.pair()
