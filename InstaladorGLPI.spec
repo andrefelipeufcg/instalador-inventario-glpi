@@ -14,7 +14,7 @@ a = Analysis(
     ['main.py'],
     pathex=[str(root / 'build')],
     binaries=[],
-    datas=[(str(root / 'files' / msi), 'files')],
+    datas=[(str(root / 'files' / msi), 'files'), (str(root / 'instalar-silencioso.ps1'), '.')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

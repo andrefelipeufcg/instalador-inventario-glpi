@@ -92,7 +92,7 @@ Clique em instalar. A janela oferece dois caminhos: **Abrir o portal neste compu
 | `v1.0.0` | `PROVISIONING_URL_PROD` | Release estável, marcada como **Latest** |
 | `v1.0.0-hom` | `PROVISIONING_URL_HOM` | Pré-release, acessada pela tag exata |
 
-O build falha se a tag não seguir `vX.Y.Z` ou `vX.Y.Z-hom`, ou se a variável do ambiente estiver vazia ou não contiver uma URL HTTPS válida. Mudar a variável não altera pacotes já publicados. Consulte o roteiro silencioso de [produção](ROTEIRO-INSTALACAO-SILENCIOSA-PRODUCAO.md), que baixa a **Latest** sem pedir entrada, ou o de [homologação](ROTEIRO-INSTALACAO-SILENCIOSA-HOMOLOGACAO.md), que pede a tag exata. O [roteiro remoto](ROTEIRO-INSTALACAO-REMOTA.md) cobre os dois ambientes.
+O build falha se a tag não seguir `vX.Y.Z` ou `vX.Y.Z-hom`, ou se a variável do ambiente estiver vazia ou não contiver uma URL HTTPS válida. Mudar a variável não altera pacotes já publicados. Consulte o roteiro silencioso de [produção](ROTEIRO-INSTALACAO-SILENCIOSA-PRODUCAO.md), que baixa a **Latest** sem pedir entrada, ou o de [homologação](ROTEIRO-INSTALACAO-SILENCIOSA-HOMOLOGACAO.md), que pede a tag exata. Com o ZIP já baixado e extraído, use o [roteiro do instalador baixado](ROTEIRO-INSTALACAO-SILENCIOSA-INSTALADOR-BAIXADO.md). O [roteiro remoto](ROTEIRO-INSTALACAO-REMOTA.md) cobre os dois ambientes.
 
 4. Acesse **Releases** e baixe o arquivo **InstaladorGLPI-Windows-x64.zip** na lista de assets. Em repositório privado, conceda leitura aos técnicos ou disponibilize o mesmo ZIP no portal de distribuição institucional. A conta GitHub controla o download e a conta Google autoriza a instalação. [Releases deste projeto](https://github.com/andrefelipeufcg/instalador-inventario-glpi/releases)
 
