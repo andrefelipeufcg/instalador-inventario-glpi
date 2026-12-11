@@ -1,7 +1,6 @@
 import os
 import tempfile
 import unittest
-import uuid
 from pathlib import Path
 from unittest.mock import patch
 
@@ -17,7 +16,7 @@ class WindowsTests(unittest.TestCase):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(installer, "DATA_DIR", folder / "dados"))
         self.enterContext(patch.object(installer, "PROVISION_LOCK", folder / "provision.lock"))
-        self.create_key = self.enterContext(patch.object(installer, "criar_chave_do_agente"))
+        self.registry = self.enterContext(patch.object(installer, "configure_registry"))
 
     def test_invalid_target(self):
         for bad in ("http://glpi.example.test", "https://u:p@glpi.example.test", "https://a,https://b"):
@@ -33,7 +32,7 @@ class WindowsTests(unittest.TestCase):
             copia = Path(args[2])
             self.assertEqual((copia.name, copia.parent), (Path(__file__).name, installer.DATA_DIR))
             self.assertEqual(list(installer.DATA_DIR.iterdir()), [copia])
-            self.create_key.assert_called_once_with()
+            self.registry.assert_called_once_with({})
             self.assertIn("RUNNOW=0", args)
             self.assertFalse(any("fake-sensitive" in arg or "OAUTH" in arg for arg in args))
 
@@ -90,23 +89,59 @@ class WindowsTests(unittest.TestCase):
                 self.assertIn(expected, messages[-1])
                 agent.kill.assert_not_called()
 
-    def test_real_transaction_on_disposable_user_key(self):
-        import winreg
-        name = "Software\\UFCG-GLPI-Test-" + uuid.uuid4().hex
-        root = winreg.HKEY_CURRENT_USER
-        key = winreg.CreateKeyEx(root, name, 0, winreg.KEY_ALL_ACCESS)
-        self.addCleanup(winreg.DeleteKey, root, name)
-        self.addCleanup(key.Close)
-        dacl = installer.win32security.DACL_SECURITY_INFORMATION
-        original_sd = installer.win32api.RegGetKeySecurity(int(key), dacl)
-        self.addCleanup(installer.win32api.RegSetKeySecurity, int(key), dacl, original_sd)
-        open_transacted = installer.win32api.RegOpenKeyTransacted
-        def open_fixture(_root, _path, access, transaction):
-            return open_transacted(root, name, access, transaction)
-        with patch.object(installer.win32api, "RegOpenKeyTransacted", side_effect=open_fixture):
-            installer.configure_registry(installer.agent_settings(self.config))
-        self.assertEqual(winreg.QueryValueEx(key, "tag")[0], "STI-AA")
-        self.assertEqual(winreg.QueryValueEx(key, "oauth-client-secret")[0], "fake-sensitive")
+    def test_failed_registry_configuration_restarts_previous_service(self):
+        self.registry.side_effect = [ValueError("A proteção da configuração do agente não foi confirmada.")]
+        conta = (None,) * 7 + ("LocalSystem",)
+        with patch.object(installer, "verificar_assinatura_msi"), \
+                patch.object(installer, "service_status", return_value=installer.win32service.SERVICE_RUNNING), \
+                patch.object(installer.win32service, "OpenSCManager"), patch.object(installer.win32service, "OpenService"), \
+                patch.object(installer.win32service, "CloseServiceHandle"), \
+                patch.object(installer.win32service, "QueryServiceConfig", return_value=conta), \
+                patch.object(installer.winreg, "OpenKey"), patch.object(installer, "win32serviceutil") as servico, \
+                patch.object(installer, "submit_initial_inventory") as inventario:
+            with self.assertRaisesRegex(ValueError, "não foi confirmada") as erro:
+                installer.install_agent(Path(__file__), "digest", self.config, lambda _: None)
+        self.assertNotIn("fake-sensitive", str(erro.exception))
+        servico.StartService.assert_called_once_with(installer.SERVICE)
+        inventario.assert_not_called()
+
+    def test_protected_key_descriptor(self):
+        def sd(sddl):
+            return installer.win32security.ConvertStringSecurityDescriptorToSecurityDescriptor(
+                sddl, installer.win32security.SDDL_REVISION_1)
+        self.assertTrue(installer.chave_protegida(sd(installer.KEY_SDDL)))
+        self.assertTrue(installer.chave_protegida(sd("O:SYD:PAI(A;CI;KA;;;SY)(A;CI;KA;;;BA)")))
+        for sddl in ("O:BAD:AI(A;CIID;KR;;;BU)(A;CIID;KA;;;BA)(A;CIID;KA;;;SY)",
+                     "O:BAD:(A;CI;KA;;;SY)(A;CI;KA;;;BA)",
+                     "O:BUD:P(A;CI;KA;;;SY)(A;CI;KA;;;BA)",
+                     "O:BAD:P(A;CI;KA;;;SY)(A;CI;KA;;;BA)(A;;KR;;;AU)",
+                     "O:BAD:P(D;;KA;;;BU)(A;CI;KA;;;SY)(A;CI;KA;;;BA)",
+                     "O:BAD:P(A;CI;KA;;;BA)",
+                     "O:BAD:P(A;CIIO;KA;;;SY)(A;CI;KA;;;BA)",
+                     "O:BA"):
+            with self.subTest(sddl=sddl):
+                self.assertFalse(installer.chave_protegida(sd(sddl)))
 
     def test_program_files_is_administrative_folder(self):
         self.assertTrue(installer.pasta_administrativa(Path(os.environ["ProgramFiles"])))
+
+
+@unittest.skipUnless(os.name == "nt", "Requer Windows")
+class ConferenciaTests(unittest.TestCase):
+    def configurar(self, **kwargs):
+        with patch.object(installer, "_proteger_chave"), patch.object(installer, "_seguranca"), \
+                patch.object(installer, "win32transaction"), \
+                patch.object(installer.win32api, "RegOpenKeyTransacted"), \
+                patch.object(installer.win32api, "RegSetValueEx"), \
+                patch.object(installer, "chave_protegida", return_value=True), \
+                patch.object(installer, "_conferir_chave", return_value=False), \
+                patch.object(installer, "_remover_credenciais") as remover:
+            with self.assertRaises(installer.ConfiguracaoNaoConfirmada):
+                installer.configure_registry({"tag": "STI-AA"}, **kwargs)
+        return remover
+
+    def test_unconfirmed_installation_removes_credentials(self):
+        self.configurar().assert_called_once()
+
+    def test_unconfirmed_apply_mode_keeps_credentials(self):
+        self.configurar(remover_se_falhar=False).assert_not_called()

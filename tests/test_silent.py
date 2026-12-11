@@ -93,6 +93,34 @@ class SilentTests(unittest.TestCase):
         self.assertNotIn(bearer, self.log_file.read_text(encoding="utf-8"))
         self.install.assert_not_called()
 
+    def apply(self, *extra):
+        argv = ["InstaladorGLPI.exe", "--aplicar-configuracao", "--log-file", str(self.log_file), *extra]
+        with patch.object(installer.sys, "argv", argv):
+            return installer.main()
+
+    def test_apply_configuration_does_not_request_authorization(self):
+        with patch.object(installer, "aplicar_configuracao") as apply:
+            self.assertEqual(self.apply(), 0)
+        apply.assert_called_once()
+        self.pair.assert_not_called()
+        self.install.assert_not_called()
+
+    def test_apply_configuration_without_agent_has_distinct_exit_code(self):
+        with patch.object(installer, "aplicar_configuracao", side_effect=FileNotFoundError):
+            self.assertEqual(self.apply(), 7)
+        self.assertIn("não encontrado", self.log_file.read_text(encoding="utf-8"))
+
+    def test_unconfirmed_configuration_keeps_credentials_with_distinct_exit_code(self):
+        erro = installer.ConfiguracaoNaoConfirmada("Nada foi removido.")
+        with patch.object(installer, "aplicar_configuracao", side_effect=erro):
+            self.assertEqual(self.apply(), 8)
+        self.assertIn("credenciais foram mantidas", self.log_file.read_text(encoding="utf-8"))
+
+    def test_apply_configuration_and_silent_are_exclusive(self):
+        with patch.object(installer, "aplicar_configuracao") as apply:
+            self.assertEqual(self.apply("--silent"), 1)
+        apply.assert_not_called()
+
     def test_existing_log_is_not_overwritten(self):
         self.log_file.write_text("anterior", encoding="utf-8")
         self.assertEqual(installer.main(), 5)

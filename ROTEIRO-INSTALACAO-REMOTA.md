@@ -65,6 +65,8 @@ exit $processo.ExitCode
 
 Uma GPO de distribuição que instala **só o MSI oficial** é uma alternativa para instalar o serviço, mas não cria solicitação no plugin nem aplica automaticamente a configuração autorizada. Não é um substituto para este roteiro.
 
+Ao **atualizar** com o MSI oficial um agente já configurado (por GPO, Intune ou outro meio), execute na mesma rotina, logo depois, `InstaladorGLPI.exe --aplicar-configuracao --log-file <caminho-do-log>` a partir da pasta protegida do pacote. Esse modo não contata o portal e mantém a configuração.
+
 ### PowerShell Remoting (WinRM)
 
 Use esta opção apenas se a Infra já oferece o acesso remoto institucional e concedeu autorização administrativa para o PC de teste. Na sessão autorizada, copie o pacote inteiro para uma pasta nova em `C:\Program Files\InstaladorGLPI`, criada pela própria sessão administrativa, inicie o executável a partir dela em modo silencioso e aguarde o resultado sem encerrar a sessão durante a instalação. O caminho do executável e do log é **do computador remoto**, não o da sua máquina. Não é necessário mudar políticas de acesso remoto ou expor o WinRM à internet para este piloto.
@@ -88,6 +90,8 @@ Sem um canal de gestão aprovado ou acesso remoto já autorizado, use a opção 
 | `4` | Consulte a última etapa do log para identificar a falha de instalação ou configuração. |
 | `5` | Confira se a pasta do log existe, se há permissão de escrita e se o arquivo já existe. |
 | `6` | Extraia o pacote em `C:\Program Files\InstaladorGLPI` ou em outra pasta que só administradores possam alterar. |
+| `7` | Com `--aplicar-configuracao`: o GLPI Agent x64 não está instalado neste PC. |
+| `8` | Com `--aplicar-configuracao`: a configuração não foi confirmada. As credenciais foram mantidas; execute de novo e, se repetir, consulte a última etapa do log. |
 
 Em **Ativos > Computadores**, confirme se o **horário do último inventário** avançou, principalmente se o PC já estava cadastrado. Se o log do agente indicar `401` ao solicitar o token OAuth, confirme o cliente do bloco e a restrição de IP antes de reinstalar.
 

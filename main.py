@@ -17,7 +17,7 @@ from PyQt5.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, QL
                              QPlainTextEdit, QRadioButton, QStackedWidget, QVBoxLayout, QWidget)
 
 from config_manager import public_config
-from glpi_installer import install_agent, pacote_em_pasta_administrativa
+from glpi_installer import ConfiguracaoNaoConfirmada, aplicar_configuracao, install_agent, pacote_em_pasta_administrativa
 from pairing import obtain_config
 
 ORIENTACAO_PASTA = r"Extraia o pacote do instalador em C:\Program Files\InstaladorGLPI e execute novamente."
@@ -282,6 +282,9 @@ def perform_silent_install(notify):
     notify("Autorização recebida. Iniciando a instalação ou reconfiguração do agente.")
     try:
         install_agent(msi, checksum, config, notify)
+    except ValueError as exc:
+        notify(f"Falha ao instalar ou configurar o agente: {exc}")
+        return 4
     except Exception:
         notify("Falha ao instalar ou configurar o agente. Confira a última etapa registrada.")
         return 4
@@ -289,7 +292,30 @@ def perform_silent_install(notify):
     return 0
 
 
-def run_silent(log_file=None):
+def perform_apply_configuration(notify):
+    """Modo de manutenção: ajusta a chave do agente, sem portal nem credenciais."""
+    if not ctypes.windll.shell32.IsUserAnAdmin():
+        notify("Falha: execute o instalador com privilégios administrativos.")
+        return 2
+    if not pacote_em_pasta_administrativa():
+        notify(f"Falha: {ORIENTACAO_PASTA}")
+        return 6
+    try:
+        aplicar_configuracao(notify)
+    except FileNotFoundError:
+        notify("Falha: GLPI Agent x64 não encontrado neste computador.")
+        return 7
+    except ConfiguracaoNaoConfirmada:
+        notify("Falha: a configuração do agente não foi confirmada. As credenciais foram mantidas. "
+               "Execute novamente; se repetir, solicite apoio à Infra.")
+        return 8
+    except ValueError as exc:
+        notify(f"Falha: {exc}")
+        return 4
+    return 0
+
+
+def run_silent(log_file=None, acao=perform_silent_install):
     try:
         if log_file is None:
             stream = NamedTemporaryFile(mode="w", encoding="utf-8", prefix="InstaladorGLPI-", suffix=".log", delete=False)
@@ -314,7 +340,7 @@ def run_silent(log_file=None):
         progress = Thread(target=report_wait, daemon=True)
         progress.start()
         try:
-            result = perform_silent_install(notify)
+            result = acao(notify)
         except Exception:
             notify("Falha inesperada. Confira a última etapa registrada.")
             result = 4
@@ -327,15 +353,17 @@ def run_silent(log_file=None):
 
 def main():
     limpar_ambiente()
-    if "--silent" in sys.argv[1:]:
+    if {"--silent", "--aplicar-configuracao"} & set(sys.argv[1:]):
         parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-        parser.add_argument("--silent", action="store_true")
+        modo = parser.add_mutually_exclusive_group()
+        modo.add_argument("--silent", action="store_true")
+        modo.add_argument("--aplicar-configuracao", action="store_true")
         parser.add_argument("--log-file")
         try:
             args = parser.parse_args()
         except SystemExit:
             return 1
-        return run_silent(args.log_file)
+        return run_silent(args.log_file, perform_apply_configuration if args.aplicar_configuracao else perform_silent_install)
 
     app = QApplication(sys.argv[:1])
     if not require_administrator():

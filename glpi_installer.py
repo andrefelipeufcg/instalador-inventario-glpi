@@ -34,7 +34,7 @@ SERVICE = "glpi-agent"
 KEY = r"SOFTWARE\GLPI-Agent"
 INVENTORY_TIMEOUT = 120
 INVENTORY_PROGRESS_INTERVAL = 15
-KEY_SDDL = "D:P(A;CI;KA;;;SY)(A;CI;KA;;;BA)"
+KEY_SDDL = "O:BAD:P(A;CI;KA;;;SY)(A;CI;KA;;;BA)"
 PROVISION_LOCK = DATA_DIR / "provisionamento.lock"
 
 
@@ -106,25 +106,113 @@ def atributos_de_seguranca(sddl):
     return atributos
 
 
-def criar_chave_do_agente():
-    """Cria a chave do agente, antes do MSI, com acesso para SYSTEM e Administradores."""
-    key, _ = win32api.RegCreateKeyEx(win32con.HKEY_LOCAL_MACHINE, KEY,
-                                     win32con.KEY_READ | win32con.KEY_WOW64_64KEY,
-                                     SecurityAttributes=atributos_de_seguranca(KEY_SDDL))
-    key.Close()
+def chave_protegida(sd):
+    """Dono SYSTEM ou Administradores e DACL protegida que só concede acesso a SYSTEM e Administradores."""
+    contas = [win32security.ConvertStringSidToSid(sid) for sid in CONTAS_ADMIN[:2]]
+    dacl = sd.GetSecurityDescriptorDacl()
+    if (dacl is None or sd.GetSecurityDescriptorOwner() not in contas
+            or not sd.GetSecurityDescriptorControl()[0] & win32security.SE_DACL_PROTECTED):
+        return False
+    aces = [dacl.GetAce(index) for index in range(dacl.GetAceCount())]
+    leitura_do_sistema = any(ace[-1] == contas[0] and ace[1] & win32con.KEY_READ == win32con.KEY_READ
+                             and not ace[0][1] & ntsecuritycon.INHERIT_ONLY_ACE for ace in aces)
+    return leitura_do_sistema and all(ace[0][0] == ntsecuritycon.ACCESS_ALLOWED_ACE_TYPE and ace[-1] in contas
+                                      for ace in aces)
 
 
-def configure_registry(settings):
-    # A mesma transação protege contra mistura de cliente, servidor e TAG num erro.
+def _seguranca(key):
+    return win32api.RegGetKeySecurity(key, win32security.OWNER_SECURITY_INFORMATION |
+                                      win32security.DACL_SECURITY_INFORMATION)
+
+
+def _ler_arvore(key):
+    """Valores e subchaves de uma chave aberta, para recriá-la."""
+    subchaves, valores, _ = win32api.RegQueryInfoKey(key)
+    filhos = {}
+    for nome in [win32api.RegEnumKey(key, index) for index in range(subchaves)]:
+        filho = win32api.RegOpenKeyEx(key, nome, 0, win32con.KEY_READ)
+        try:
+            filhos[nome] = _ler_arvore(filho)
+        finally:
+            filho.Close()
+    return [win32api.RegEnumValue(key, index) for index in range(valores)], filhos
+
+
+def _apagar_arvore(caminho, arvore, tx):
+    for nome, filho in arvore[1].items():
+        _apagar_arvore(rf"{caminho}\{nome}", filho, tx)
+    win32api.RegDeleteKeyEx(win32con.HKEY_LOCAL_MACHINE, caminho, win32con.KEY_WOW64_64KEY, Transaction=tx)
+
+
+def _criar_arvore(caminho, arvore, tx, atributos=None):
+    """Subchaves recriadas herdam a DACL da chave do agente."""
+    key, _ = win32api.RegCreateKeyEx(win32con.HKEY_LOCAL_MACHINE, caminho,
+                                     win32con.KEY_ALL_ACCESS | win32con.KEY_WOW64_64KEY,
+                                     SecurityAttributes=atributos, Transaction=tx)
+    try:
+        for nome, valor, tipo in arvore[0]:
+            win32api.RegSetValueEx(key, nome, 0, tipo, valor)
+    finally:
+        key.Close()
+    for nome, filho in arvore[1].items():
+        _criar_arvore(rf"{caminho}\{nome}", filho, tx)
+
+
+def _proteger_chave(tx):
+    """Cria a chave com a DACL restrita ou, se a atual for outra, recria a árvore com os mesmos valores."""
+    try:
+        atual = win32api.RegOpenKeyTransacted(win32con.HKEY_LOCAL_MACHINE, KEY,
+                                              win32con.KEY_READ | win32con.KEY_WOW64_64KEY, tx)
+    except pywintypes.error as exc:
+        if exc.winerror != winerror.ERROR_FILE_NOT_FOUND:
+            raise
+        arvore = [], {}
+    else:
+        try:
+            if chave_protegida(_seguranca(atual)):
+                return
+            arvore = _ler_arvore(atual)
+        finally:
+            atual.Close()
+        _apagar_arvore(KEY, arvore, tx)
+    _criar_arvore(KEY, arvore, tx, atributos_de_seguranca(KEY_SDDL))
+
+
+def _conferir_chave(settings):
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, KEY, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
+        if not chave_protegida(_seguranca(int(key))):
+            return False
+        return all(winreg.QueryValueEx(key, nome) == (valor, winreg.REG_SZ) for nome, valor in settings.items())
+
+
+def _remover_credenciais():
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, KEY, 0, winreg.KEY_SET_VALUE | winreg.KEY_WOW64_64KEY) as key:
+            for nome in ("oauth-client-id", "oauth-client-secret"):
+                try:
+                    winreg.DeleteValue(key, nome)
+                except FileNotFoundError:
+                    pass
+    except OSError:
+        pass
+
+
+class ConfiguracaoNaoConfirmada(ValueError):
+    pass
+
+
+def configure_registry(settings, remover_se_falhar=True):
+    """Protege a chave do agente e grava a configuração numa única transação; confere o resultado.
+
+    Sem settings, só prepara a chave protegida (antes do MSI)."""
     tx = win32transaction.CreateTransaction()
     try:
+        _proteger_chave(tx)
         key = win32api.RegOpenKeyTransacted(win32con.HKEY_LOCAL_MACHINE, KEY,
-                                            win32con.KEY_ALL_ACCESS | win32con.KEY_WOW64_64KEY, tx)
+                                            win32con.KEY_READ | win32con.KEY_SET_VALUE | win32con.KEY_WOW64_64KEY, tx)
         try:
-            sd = win32security.ConvertStringSecurityDescriptorToSecurityDescriptor(
-                KEY_SDDL, win32security.SDDL_REVISION_1)
-            win32api.RegSetKeySecurity(key, win32security.DACL_SECURITY_INFORMATION |
-                                       win32security.PROTECTED_DACL_SECURITY_INFORMATION, sd)
+            if not chave_protegida(_seguranca(key)):
+                raise ValueError("Não foi possível restringir o acesso à configuração do agente. Nada foi gravado.")
             for name, value in settings.items():
                 win32api.RegSetValueEx(key, name, 0, win32con.REG_SZ, value)
         finally:
@@ -132,6 +220,16 @@ def configure_registry(settings):
         win32transaction.CommitTransaction(tx)
     finally:
         tx.Close()
+    try:
+        conferida = _conferir_chave(settings)
+    except OSError:
+        conferida = False
+    if not conferida:
+        if not remover_se_falhar:
+            raise ConfiguracaoNaoConfirmada("A configuração do agente não foi confirmada. Nada foi removido.")
+        _remover_credenciais()
+        raise ConfiguracaoNaoConfirmada(
+            "A proteção da configuração do agente não foi confirmada. As credenciais foram removidas.")
 
 
 def service_status():
@@ -182,74 +280,93 @@ def submit_initial_inventory(notify):
         notify("Não foi possível executar o inventário imediato. Confira o log do GLPI Agent.")
 
 
-def install_agent(msi, checksum, config, notify):
-    settings = agent_settings(config)
+def abrir_trava():
+    """Aberto sem compartilhamento: uma execução por vez; o arquivo é removido ao fechar."""
     DATA_DIR.mkdir(exist_ok=True)
+    if not pasta_administrativa(DATA_DIR):
+        raise ValueError(f"A pasta {DATA_DIR} permite alterações por outras contas. Solicite a correção à Infra.")
     try:
-        # Aberto sem compartilhamento: uma execução por vez; o arquivo é removido ao fechar.
-        trava = win32file.CreateFile(str(PROVISION_LOCK), win32con.GENERIC_WRITE, 0,
-                                     atributos_de_seguranca("D:P(A;;FA;;;SY)(A;;FA;;;BA)"),
-                                     win32con.OPEN_ALWAYS, win32con.FILE_FLAG_DELETE_ON_CLOSE, None)
+        return win32file.CreateFile(str(PROVISION_LOCK), win32con.GENERIC_WRITE, 0,
+                                    atributos_de_seguranca("D:P(A;;FA;;;SY)(A;;FA;;;BA)"),
+                                    win32con.OPEN_ALWAYS, win32con.FILE_FLAG_DELETE_ON_CLOSE, None)
     except pywintypes.error as exc:
         if exc.winerror != winerror.ERROR_SHARING_VIOLATION:
             raise
         raise ValueError("Outra configuração do agente está em andamento.") from exc
-    else:
+
+
+def aplicar_configuracao(notify):
+    """Ajusta a chave de um agente já instalado; não recebe, altera nem remove credenciais."""
+    trava = abrir_trava()
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, KEY, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY):
+            pass
+        configure_registry({}, remover_se_falhar=False)
+        notify("Configuração do agente aplicada e conferida.")
+    finally:
+        trava.Close()
+
+
+def install_agent(msi, checksum, config, notify):
+    settings = agent_settings(config)
+    trava = abrir_trava()
+    try:
+        notify("Verificando a integridade e o editor do MSI.")
+        # O MSI é verificado numa pasta temporária restrita e só então vai para a cópia persistente.
+        with TemporaryDirectory(prefix="verificacao-", dir=DATA_DIR, ignore_cleanup_errors=True) as pasta:
+            copia = Path(shutil.copy(msi, pasta))
+            verificar_assinatura_msi(copia, checksum)
+            msi = Path(shutil.copyfile(copia, DATA_DIR / copia.name))
+        if service_status() is None:
+            notify("Preparando a chave do agente no Registro com acesso restrito.")
+            configure_registry({})
+            notify("Instalando o serviço do GLPI Agent.")
+            result = subprocess.run([str(SYSTEM32 / "msiexec.exe"), "/i", str(msi), "/qn", "/norestart",
+                                     "EXECMODE=1", "RUNNOW=0", "NO_HTTPD=1", "NO_SSL_CHECK=0",
+                                     "ADD_FIREWALL_EXCEPTION=0", "AGENTMONITOR=1",
+                                     "AGENTMONITOR_NEWTICKET_SCREENSHOT=0"],
+                                    creationflags=subprocess.CREATE_NO_WINDOW)
+            if result.returncode not in (0, 3010):
+                raise ValueError(f"O MSI retornou o código {result.returncode}.")
+            if result.returncode == 3010:
+                notify("O MSI solicitou reinicialização do Windows.")
+        else:
+            notify("GLPI Agent já instalado. A configuração existente será atualizada.")
+        # O serviço MSI oficial x64 usa LocalSystem. Não alterar ACL de conta customizada.
+        scm = win32service.OpenSCManager(None, None, win32service.SC_MANAGER_CONNECT)
         try:
-            notify("Verificando a integridade e o editor do MSI.")
-            # O MSI é verificado numa pasta temporária restrita e só então vai para a cópia persistente.
-            with TemporaryDirectory(prefix="verificacao-", dir=DATA_DIR, ignore_cleanup_errors=True) as pasta:
-                copia = Path(shutil.copy(msi, pasta))
-                verificar_assinatura_msi(copia, checksum)
-                msi = Path(shutil.copyfile(copia, DATA_DIR / copia.name))
-            if service_status() is None:
-                criar_chave_do_agente()
-                notify("Instalando o serviço do GLPI Agent.")
-                result = subprocess.run([str(SYSTEM32 / "msiexec.exe"), "/i", str(msi), "/qn", "/norestart",
-                                         "EXECMODE=1", "RUNNOW=0", "NO_HTTPD=1", "NO_SSL_CHECK=0",
-                                         "ADD_FIREWALL_EXCEPTION=0", "AGENTMONITOR=1",
-                                         "AGENTMONITOR_NEWTICKET_SCREENSHOT=0"],
-                                        creationflags=subprocess.CREATE_NO_WINDOW)
-                if result.returncode not in (0, 3010):
-                    raise ValueError(f"O MSI retornou o código {result.returncode}.")
-                if result.returncode == 3010:
-                    notify("O MSI solicitou reinicialização do Windows.")
-            else:
-                notify("GLPI Agent já instalado. A configuração existente será atualizada.")
-            # O serviço MSI oficial x64 usa LocalSystem. Não alterar ACL de conta customizada.
-            scm = win32service.OpenSCManager(None, None, win32service.SC_MANAGER_CONNECT)
+            svc = win32service.OpenService(scm, SERVICE, win32service.SERVICE_QUERY_CONFIG)
             try:
-                svc = win32service.OpenService(scm, SERVICE, win32service.SERVICE_QUERY_CONFIG)
-                try:
-                    account = win32service.QueryServiceConfig(svc)[7]
-                finally:
-                    win32service.CloseServiceHandle(svc)
+                account = win32service.QueryServiceConfig(svc)[7]
             finally:
-                win32service.CloseServiceHandle(scm)
-            if account.lower() not in ("localsystem", r"nt authority\system"):
-                raise ValueError("Conta de serviço personalizada. Solicite configuração das permissões à Infra.")
-            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, KEY, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY):
-                pass  # Verificar a instalação x64 antes de interromper o serviço.
-            was_running = service_status() != win32service.SERVICE_STOPPED
-            if was_running:
-                notify("Parando o serviço para aplicar a configuração.")
-                if service_status() != win32service.SERVICE_STOP_PENDING:
-                    win32serviceutil.StopService(SERVICE)
-                win32serviceutil.WaitForServiceStatus(SERVICE, win32service.SERVICE_STOPPED, 60)
-            try:
-                notify("Aplicando a configuração autorizada ao agente.")
-                configure_registry(settings)
-            except Exception:
-                if was_running:
-                    win32serviceutil.StartService(SERVICE)
-                raise
-            try:
-                submit_initial_inventory(notify)
-            finally:
-                notify("Iniciando o serviço para manter os inventários agendados.")
-                win32serviceutil.StartService(SERVICE)
-            win32serviceutil.WaitForServiceStatus(SERVICE, win32service.SERVICE_RUNNING, 60)
-            notify(f"Serviço em execução com a etiqueta {settings['tag']}. Confira o horário do inventário e a entidade no GLPI.")
+                win32service.CloseServiceHandle(svc)
         finally:
-            trava.Close()
+            win32service.CloseServiceHandle(scm)
+        if account.lower() not in ("localsystem", r"nt authority\system"):
+            raise ValueError("Conta de serviço personalizada. Solicite configuração das permissões à Infra.")
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, KEY, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY):
+            pass  # Verificar a instalação x64 antes de interromper o serviço.
+        was_running = service_status() != win32service.SERVICE_STOPPED
+        if was_running:
+            notify("Parando o serviço para aplicar a configuração.")
+            if service_status() != win32service.SERVICE_STOP_PENDING:
+                win32serviceutil.StopService(SERVICE)
+            win32serviceutil.WaitForServiceStatus(SERVICE, win32service.SERVICE_STOPPED, 60)
+        try:
+            notify("Aplicando a configuração autorizada ao agente.")
+            configure_registry(settings)
+            notify("Configuração gravada. Acesso restrito a SYSTEM e Administradores conferido.")
+        except Exception:
+            if was_running:
+                win32serviceutil.StartService(SERVICE)
+            raise
+        try:
+            submit_initial_inventory(notify)
+        finally:
+            notify("Iniciando o serviço para manter os inventários agendados.")
+            win32serviceutil.StartService(SERVICE)
+        win32serviceutil.WaitForServiceStatus(SERVICE, win32service.SERVICE_RUNNING, 60)
+        notify(f"Serviço em execução com a etiqueta {settings['tag']}. Confira o horário do inventário e a entidade no GLPI.")
+    finally:
+        trava.Close()
 
