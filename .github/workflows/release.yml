@@ -35,7 +35,10 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($portal) -or $portal -match '[\r\n]') {
             throw "Configure a URL HTTPS em $variable."
           }
+          # Sem tag (Run workflow), o nome do pacote leva o commit.
+          $versao = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'hom-' + $env:GITHUB_SHA.Substring(0, 7) }
           "channel=$channel" >> $env:GITHUB_OUTPUT
+          "INSTALADOR_VERSAO=$versao" >> $env:GITHUB_ENV
           "PROVISIONING_URL=$portal" >> $env:GITHUB_ENV
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
@@ -47,12 +50,12 @@ jobs:
         shell: pwsh
         run: |
           ./build.ps1
-          Compress-Archive dist/InstaladorGLPI/* InstaladorGLPI-Windows-x64.zip
+          Compress-Archive dist/InstaladorGLPI/* "InstaladorGLPI-Windows-x64-$env:INSTALADOR_VERSAO.zip"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: instalador
           path: |
-            InstaladorGLPI-Windows-x64.zip
+            InstaladorGLPI-Windows-x64-*.zip
             instalar-silencioso-homologacao.ps1
             instalar-silencioso-producao.ps1
   release:
@@ -76,9 +79,10 @@ jobs:
             hom) release_flags=(--prerelease --latest=false --notes "⚠️ **Atenção:** esta é uma versão de **homologação** e não deve ser usada em ambiente de produção."); script=instalar-silencioso-homologacao.ps1 ;;
             *) echo 'Canal de release invalido.' >&2; exit 1 ;;
           esac
+          zip="InstaladorGLPI-Windows-x64-$TAG.zip"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" "${release_flags[@]}"
-            gh release upload "$TAG" InstaladorGLPI-Windows-x64.zip "$script" --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload "$TAG" "$zip" "$script" --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$TAG" InstaladorGLPI-Windows-x64.zip "$script" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes "${release_flags[@]}"
+            gh release create "$TAG" "$zip" "$script" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes "${release_flags[@]}"
           fi

@@ -33,7 +33,7 @@ No PC que será inventariado, siga o roteiro silencioso do ambiente escolhido na
 ### Intune ou outra ferramenta de gestão
 
 1. Empacote a versão aprovada, incluindo o executável e `_internal`. No Intune, use o formato de aplicativo Win32 (`.intunewin`).
-2. Mantenha o pacote em uma pasta que só administradores possam alterar, como `C:\Program Files\InstaladorGLPI`. Configure a rotina para executar `InstaladorGLPI.exe --silent --log-file <caminho-do-log>` em contexto **Sistema** ou outro contexto administrativo aprovado. Use um caminho absoluto em uma pasta protegida, com nome de log único por execução. A pasta deve existir e o **arquivo** ainda não deve existir.
+2. Mantenha o pacote em uma pasta que só administradores possam alterar, como `C:\Program Files\InstaladorGLPI`. Configure a rotina para executar `InstaladorGLPI<tag>.exe --silent --log-file <caminho-do-log>` em contexto **Sistema** ou outro contexto administrativo aprovado. Use um caminho absoluto em uma pasta protegida, com nome de log único por execução. A pasta deve existir e o **arquivo** ainda não deve existir.
 3. O lançador usado pela ferramenta deve aguardar o instalador e devolver seu código de saída. Use um prazo que comporte a validade da solicitação configurada no GLPI (padrão: 10 minutos), as novas tentativas quando o portal recusa temporariamente (até três, de poucos minutos cada) e o tempo de instalação e da tentativa de inventário. Não conte apenas com a presença do serviço: ele pode já estar instalado com configuração anterior.
 4. Atribua o pacote inicialmente a um grupo de teste com **um PC**. Depois que ele receber a política, acompanhe o log do computador ou, se tiver acesso, a fila do GLPI. Confira no console se a execução terminou e no GLPI se o inventário chegou.
 
@@ -45,7 +45,7 @@ Publique no compartilhamento o **ZIP** da release, não a pasta extraída, e gra
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$origem = '\\servidor\compartilhamento\InstaladorGLPI-Windows-x64.zip'
+$origem = '\\servidor\compartilhamento\InstaladorGLPI-Windows-x64-<tag>.zip'
 $sha256 = '<SHA-256 do ZIP aprovado no piloto>'
 
 $base = Join-Path $env:ProgramFiles 'InstaladorGLPI'
@@ -56,7 +56,7 @@ $zip = Join-Path $pasta 'pacote.zip'
 Copy-Item -LiteralPath $origem -Destination $zip
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha256) { throw 'ZIP diferente do aprovado.' }
 Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $pasta 'pacote')
-$exe = Join-Path $pasta 'pacote\InstaladorGLPI.exe'
+$exe = Join-Path $pasta 'pacote\InstaladorGLPI<tag>.exe'
 $log = Join-Path $pasta 'instalacao.log'
 $processo = Start-Process -FilePath $exe -ArgumentList "--silent --log-file `"$log`"" -PassThru -Wait
 Remove-Item -LiteralPath $zip, (Join-Path $pasta 'pacote') -Recurse -Force
@@ -65,7 +65,7 @@ exit $processo.ExitCode
 
 Uma GPO de distribuição que instala **só o MSI oficial** é uma alternativa para instalar o serviço, mas não cria solicitação no plugin nem aplica automaticamente a configuração autorizada. Não é um substituto para este roteiro.
 
-Ao **atualizar** com o MSI oficial um agente já configurado (por GPO, Intune ou outro meio), execute na mesma rotina, logo depois, `InstaladorGLPI.exe --aplicar-configuracao --log-file <caminho-do-log>` a partir da pasta protegida do pacote. Esse modo não contata o portal e mantém a configuração.
+Ao **atualizar** com o MSI oficial um agente já configurado (por GPO, Intune ou outro meio), execute na mesma rotina, logo depois, `InstaladorGLPI<tag>.exe --aplicar-configuracao --log-file <caminho-do-log>` a partir da pasta protegida do pacote. Esse modo não contata o portal e mantém a configuração.
 
 ### PowerShell Remoting (WinRM)
 

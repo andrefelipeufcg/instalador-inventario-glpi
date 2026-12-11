@@ -1,5 +1,4 @@
 ﻿$Repositorio = 'https://github.com/andrefelipeufcg/instalador-inventario-glpi'
-$NomeZip = 'InstaladorGLPI-Windows-x64.zip'
 
 & {
     $ErrorActionPreference = 'Stop'
@@ -27,6 +26,7 @@ $NomeZip = 'InstaladorGLPI-Windows-x64.zip'
         throw 'A release Latest não é uma versão estável de produção (vX.Y.Z). Nenhum pacote foi baixado.'
     }
 
+    $NomeZip = "InstaladorGLPI-Windows-x64-$($release.tag_name).zip"
     $asset = $release.assets |
         Where-Object { $_.name -eq $NomeZip -and $_.state -eq 'uploaded' } |
         Select-Object -First 1
@@ -58,7 +58,7 @@ $NomeZip = 'InstaladorGLPI-Windows-x64.zip'
     Write-Host 'Extraindo o pacote...'
     Expand-Archive -LiteralPath $zip -DestinationPath $extraido
 
-    $exe = Get-ChildItem -LiteralPath $extraido -Filter 'InstaladorGLPI.exe' -File -Recurse |
+    $exe = Get-ChildItem -LiteralPath $extraido -Filter "InstaladorGLPI$($release.tag_name).exe" -File -Recurse |
         Select-Object -First 1
     if (-not $exe -or -not (Test-Path -LiteralPath (Join-Path $exe.DirectoryName '_internal') -PathType Container)) {
         throw 'Pacote incompleto: executável ou pasta _internal não encontrado.'

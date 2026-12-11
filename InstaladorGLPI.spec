@@ -1,6 +1,12 @@
 from pathlib import Path
 import json
+import os
+import re
 root = Path(SPECPATH)
+# A tag da release entra no nome do executável (ex.: InstaladorGLPIv1.0.0.exe).
+versao = os.environ.get('INSTALADOR_VERSAO', '')
+if not re.fullmatch(r'[A-Za-z0-9._-]*', versao):
+    raise ValueError("Versão do instalador inválida.")
 metadata = root / 'build' / 'public.json'
 public = json.loads(metadata.read_text(encoding='utf-8'))
 msi = public['msi']
@@ -30,7 +36,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name='InstaladorGLPI',
+    name='InstaladorGLPI' + versao,
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

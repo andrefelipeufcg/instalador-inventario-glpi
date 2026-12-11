@@ -3,10 +3,12 @@ build-exe:
   tags: [windows]
   rules:
     - if: $CI_COMMIT_TAG
+  variables:
+    INSTALADOR_VERSAO: $CI_COMMIT_TAG
   script:
     - python -m pip install -r requirements-windows.txt
     - .\build.ps1
-    - Compress-Archive dist\InstaladorGLPI\* InstaladorGLPI-Windows-x64.zip
+    - Compress-Archive dist\InstaladorGLPI\* "InstaladorGLPI-Windows-x64-$env:CI_COMMIT_TAG.zip"
   artifacts:
-    paths: [InstaladorGLPI-Windows-x64.zip]
+    paths: [InstaladorGLPI-Windows-x64-*.zip]
 
