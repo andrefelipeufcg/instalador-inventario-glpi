@@ -264,7 +264,7 @@ def perform_silent_install(notify):
     def show_code(code, _portal, _machine):
         if not isinstance(code, str) or re.fullmatch(r"[A-Z0-9]{5}-[A-Z0-9]{5}", code) is None:
             raise ValueError("Código de aprovação inválido.")
-        notify(f"Solicitação enviada. Código de aprovação: {code}. Aguardando aprovação no GLPI (até 10 minutos).")
+        notify(f"Solicitação enviada. Código de aprovação: {code}. Aguardando aprovação no GLPI.")
 
     try:
         portal, msi, checksum = public_config()
@@ -272,7 +272,10 @@ def perform_silent_install(notify):
             notify("Falha: MSI ausente. Extraia todo o ZIP oficial.")
             return 3
         config = obtain_config(portal, notify, lambda: False, show_code)
-    except (ValueError, OSError, KeyError, ImportError, TypeError):
+    except ValueError as exc:
+        notify(f"Falha na preparação ou autorização: {exc}")
+        return 3
+    except (OSError, KeyError, ImportError, TypeError):
         notify("Falha na preparação ou autorização. Confira o pacote, a conexão e se a solicitação ainda está válida.")
         return 3
 

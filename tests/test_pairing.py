@@ -1,3 +1,4 @@
+import io
 import unittest
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
@@ -45,3 +46,42 @@ class PairingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "expirada"):
                 obtain_config("https://glpi.test/plugins/instaladorinventario", lambda _: None, lambda: False)
 
+    def reply(self, payload, status):
+        response = MagicMock()
+        response.__enter__.return_value.status = status
+        response.__enter__.return_value.read.return_value = payload
+        return response
+
+    def refused(self, reason, retry="30"):
+        body = io.BytesIO(('{"error":429,"reason":"%s"}' % reason).encode())
+        return HTTPError("https://glpi.test/api/requests", 429, "Too Many Requests", {"Retry-After": retry}, body)
+
+    def run_pairing(self, replies, messages):
+        with patch("pairing.build_opener") as opener, patch("pairing.time.sleep") as sleep:
+            opener.return_value.open.side_effect = replies
+            try:
+                return obtain_config("https://glpi.test/plugins/x", messages.append, lambda: False)
+            finally:
+                self.calls = opener.return_value.open.call_count
+                self.slept = sum(call.args[0] for call in sleep.call_args_list)
+
+    def test_refused_request_waits_and_retries(self):
+        messages = []
+        created = self.reply(b'{"device":"d","code":"ABCDE-FGH23","expires_in":1800}', 201)
+        claimed = self.reply(b'{"tag":"t"}', 200)
+        config = self.run_pairing([self.refused("rate_limit"), created, claimed], messages)
+        self.assertEqual((config["tag"], self.calls), ("t", 3))
+        self.assertGreaterEqual(self.slept, 30)
+        self.assertIn("Nova tentativa", messages[0])
+        self.assertIn("30 minutos", " ".join(messages))
+
+    def test_retries_are_limited_and_report_the_reason(self):
+        with self.assertRaisesRegex(ValueError, "fila de aprovação do GLPI está cheia"):
+            self.run_pairing([self.refused("queue_full") for _ in range(4)], [])
+        self.assertEqual(self.calls, 4)
+
+    def test_busy_server_while_waiting_does_not_end_the_request(self):
+        created = self.reply(b'{"device":"d","code":"ABCDE-FGH23","expires_in":600}', 201)
+        claimed = self.reply(b'{"tag":"t"}', 200)
+        config = self.run_pairing([created, self.refused("rate_limit", "5"), claimed], [])
+        self.assertEqual((config["tag"], self.calls), ("t", 3))

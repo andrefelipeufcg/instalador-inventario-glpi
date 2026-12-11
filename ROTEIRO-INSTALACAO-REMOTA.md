@@ -34,7 +34,7 @@ No PC que será inventariado, siga o roteiro silencioso do ambiente escolhido na
 
 1. Empacote a versão aprovada, incluindo o executável e `_internal`. No Intune, use o formato de aplicativo Win32 (`.intunewin`).
 2. Mantenha o pacote em uma pasta que só administradores possam alterar, como `C:\Program Files\InstaladorGLPI`. Configure a rotina para executar `InstaladorGLPI.exe --silent --log-file <caminho-do-log>` em contexto **Sistema** ou outro contexto administrativo aprovado. Use um caminho absoluto em uma pasta protegida, com nome de log único por execução. A pasta deve existir e o **arquivo** ainda não deve existir.
-3. O lançador usado pela ferramenta deve aguardar o instalador e devolver seu código de saída. Use um prazo que comporte os 10 minutos de autorização, mais o tempo de instalação e da tentativa de inventário. Não conte apenas com a presença do serviço: ele pode já estar instalado com configuração anterior.
+3. O lançador usado pela ferramenta deve aguardar o instalador e devolver seu código de saída. Use um prazo que comporte a validade da solicitação configurada no GLPI (padrão: 10 minutos), as novas tentativas quando o portal recusa temporariamente (até três, de poucos minutos cada) e o tempo de instalação e da tentativa de inventário. Não conte apenas com a presença do serviço: ele pode já estar instalado com configuração anterior.
 4. Atribua o pacote inicialmente a um grupo de teste com **um PC**. Depois que ele receber a política, acompanhe o log do computador ou, se tiver acesso, a fila do GLPI. Confira no console se a execução terminou e no GLPI se o inventário chegou.
 
 ### Active Directory / GPO
@@ -75,7 +75,7 @@ Sem um canal de gestão aprovado ou acesso remoto já autorizado, use a opção 
 
 1. Quando o log mostrar **Código de aprovação**, informe-o no GLPI do mesmo ambiente do pacote.
 2. Clique em **Conferir computador** e confirme que é a máquina em que você iniciou a instalação. Se houver solicitações duplicadas ou inesperadas, não aprove até esclarecer a origem.
-3. Escolha a área e o bloco, depois clique em **Autorizar instalação**. Faça isso em até **10 minutos** a partir da criação da solicitação.
+3. Escolha a área e o bloco, depois clique em **Autorizar instalação**. Faça isso dentro da validade configurada no GLPI (padrão: **10 minutos**) a partir da criação da solicitação.
 4. A fila mostra o que aguarda aprovação. A saída da fila não significa que o agente instalou nem que o inventário chegou.
 
 ## 4. Confira a execução e amplie o piloto
@@ -91,7 +91,7 @@ Sem um canal de gestão aprovado ou acesso remoto já autorizado, use a opção 
 
 Em **Ativos > Computadores**, confirme se o **horário do último inventário** avançou, principalmente se o PC já estava cadastrado. Se o log do agente indicar `401` ao solicitar o token OAuth, confirme o cliente do bloco e a restrição de IP antes de reinstalar.
 
-Depois de validar um PC, distribua para **pequenas ondas** de computadores gerenciados. A distribuição pode ser em lote, mas **a aprovação continua individual**. Vários PCs podem compartilhar o mesmo IP visto pelo portal; iniciar todos ao mesmo tempo pode atingir os limites de requisição. Máquinas desligadas ou sem rede só recebem a política quando voltarem a se comunicar com o canal de gestão.
+Depois de validar um PC, distribua para **pequenas ondas** de computadores gerenciados. A distribuição pode ser em lote, mas **a aprovação continua individual**. Vários PCs podem compartilhar o mesmo IP visto pelo portal: antes de um lote grande, peça ao administrador para conferir os limites e a validade na configuração do plugin (padrão: 20 novas solicitações a cada 10 minutos por endereço). Quando um limite é atingido, o instalador espera e tenta de novo até três vezes, registrando o motivo no log. Máquinas desligadas ou sem rede só recebem a política quando voltarem a se comunicar com o canal de gestão.
 
 ## Referências
 
