@@ -1,6 +1,6 @@
 # Instalador de inventário GLPI da UFCG
 
-Instalador Windows x64 com autorização pelo Google Workspace. O GitHub Actions gera um ZIP para todos os setores. A cada instalação, um técnico aprova a máquina e escolhe o setor no portal da instituição. O servidor entrega ao computador somente a credencial de inventário correspondente. O agente continua funcionando após o técnico sair.
+Instalador Windows x64 com autorização pelo Google Workspace. O GitHub Actions gera um ZIP para todos os setores. A cada instalação, um técnico aprova a máquina e escolhe o setor no portal da instituição. O servidor entrega ao computador a configuração de inventário do setor. O agente continua funcionando após o técnico sair.
 
 ## 1. Testar o encaminhamento hoje, antes de configurar o portal
 
@@ -15,7 +15,7 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe pilot.py
 ```
 
-O modo de piloto prepara o MSI verificado e lê o par de teste no terminal. O secret é digitado em campo oculto. O endereço fictício acima é somente para preparar os arquivos desta modalidade. O script de piloto não é distribuído no ZIP. A máquina deve alcançar o GLPI de homologação.
+O modo de piloto prepara o MSI verificado e lê a configuração de teste no terminal, sem exibi-la. O endereço fictício acima é somente para preparar os arquivos desta modalidade. O script de piloto não é distribuído no ZIP. A máquina deve alcançar o GLPI de homologação.
 
 | Máquina | Par OAuth | Etiqueta | Resultado a conferir |
 | --- | --- | --- | --- |
@@ -45,8 +45,8 @@ openssl rand -hex 32 > private/secrets/session-key
 | --- | --- |
 | `private/settings.env` | Origem HTTPS do portal, client ID do aplicativo Google, domínio Workspace e URL HTTPS do inventário. |
 | `private/secrets/google-client-secret` | Secret do aplicativo Google, em uma linha. |
-| `private/secrets/*.json` | Um arquivo por cliente GLPI, por exemplo `sti-aa.json`, `sti-ab.json` e `cfp.json`. Formato `{"client_id":"VALOR_DO_GRUPO","client_secret":"SECRET_DO_GRUPO"}`. |
-| `private/policy.json` | Em `destinations.STI.blocks`, cada etiqueta de bloco aponta para sua própria credencial. Setores como CH, CES e CFP têm uma entrada direta. Em `technicians`, liste as etiquetas finais autorizadas para cada pessoa, como `STI-AA` ou `CFP`. |
+| `private/secrets/*.json` | Um arquivo por cliente OAuth do GLPI, por exemplo `sti-aa.json`, `sti-ab.json` e `cfp.json`, no formato `{"client_id":"...","client_secret":"..."}`. |
+| `private/policy.json` | Em `destinations.STI.blocks`, cada etiqueta de bloco indica em `credential` o nome do arquivo em `private/secrets/`. Setores como CH, CES e CFP têm uma entrada direta. Em `technicians`, liste as etiquetas finais autorizadas para cada pessoa, como `STI-AA` ou `CFP`. |
 
 Ao migrar uma política existente, cadastre os novos pares e ajuste as permissões e regras do GLPI antes de reconfigurar os agentes. Destinos antigos em formato direto continuam aceitos. A seleção no portal e a entrega da nova credencial ocorrem na próxima autorização de cada máquina.
 
@@ -116,7 +116,7 @@ Compress-Archive dist\InstaladorGLPI\* InstaladorGLPI-Windows-x64.zip -Force
 2. Execute `InstaladorGLPI.exe` e autorize a elevação do Windows. Clique em **Instalar ou reconfigurar agente**.
 3. No celular ou notebook do técnico (ou, no próprio PC, pelo botão que abre o navegador padrão; ao terminar, clique em **Sair** no portal), abra o endereço institucional conhecido do portal, faça login com Google e informe o código exibido no PC. Confira código e nome do computador antes de escolher o destino.
 4. Selecione o setor e aprove. O PC recebe somente o servidor, a etiqueta e o par daquela unidade por HTTPS. O código do técnico e o identificador privado da máquina têm funções distintas.
-5. Aguarde a instalação. O EXE verifica o hash e a assinatura do MSI, instala o serviço quando ausente, interrompe o serviço para aplicar a configuração e grava o par e a etiqueta em uma transação do Registro x64. A chave nativa fica com acesso para SYSTEM e Administradores, e a configuração é conferida antes de concluir. O segredo permanece legível pelas identidades privilegiadas que precisam usá-lo. O programa evita passá-lo na linha de comando do MSI. Ele solicita o primeiro inventário e inicia o serviço para os próximos. Uma cópia do MSI fica em `C:\Program Files\InstaladorGLPI-Dados` para reparos pelo Windows Installer; apague a pasta somente depois de desinstalar o agente.
+5. Aguarde a instalação. O EXE verifica o hash e a assinatura do MSI, instala o serviço quando ausente, interrompe o serviço para aplicar a configuração e grava a configuração do agente. A configuração é conferida antes de concluir. Ele solicita o primeiro inventário e inicia o serviço para os próximos. Uma cópia do MSI fica em `C:\Program Files\InstaladorGLPI-Dados` para reparos pelo Windows Installer; apague a pasta somente depois de desinstalar o agente.
 6. Confira a chegada no GLPI pelo horário e identificador do ativo. Serviço iniciado e inventário recebido são verificações diferentes. Se a rede estava indisponível, acompanhe a próxima comunicação do agente.
 
 **Máquinas já instaladas e troca de credenciais.** O botão reconfigura o serviço existente. Use com o agente oficial Windows x64 compatível com OAuth, instalado como LocalSystem. Para padronizar a versão de um agente preexistente, use o MSI homologado pelo procedimento de atualização da Infra. Para trocar as credenciais de um bloco, crie um cliente OAuth novo no GLPI, associe-o ao bloco no plugin e execute o instalador novamente em cada PC do bloco, com nova aprovação. Os PCs já configurados mantêm as credenciais anteriores até serem reinstalados. Confirme os envios e só então apague o cliente anterior; a partir daí, os PCs não reinstalados deixam de enviar inventário.
