@@ -96,6 +96,8 @@ O build falha se a tag não seguir `vX.Y.Z` ou `vX.Y.Z-hom`, ou se a variável d
 
 4. Acesse **Releases** e baixe o arquivo **InstaladorGLPI-Windows-x64.zip** na lista de assets. Em repositório privado, conceda leitura aos técnicos ou disponibilize o mesmo ZIP no portal de distribuição institucional. A conta GitHub controla o download e a conta Google autoriza a instalação. [Releases deste projeto](https://github.com/andrefelipeufcg/instalador-inventario-glpi/releases)
 
+As Actions do workflow são fixadas por SHA de commit, com a versão em comentário. Para atualizar uma delas, confira a release no repositório oficial, obtenha o SHA com `gh api repos/<dono>/<action>/commits/<tag> --jq .sha` e revise o diff entre as versões ([GitHub: uso seguro](https://docs.github.com/en/actions/reference/security/secure-use#using-third-party-actions)).
+
 O workflow baixa o MSI oficial **1.21 x64**, verifica seu SHA-256 fixado em `build.ps1` e inclui apenas esse MSI como arquivo de dados do projeto. A origem do portal, o nome do MSI e o hash entram no código compilado. A lista do PyInstaller é explícita. Para aprovar outra versão, atualize a versão e o hash oficial, homologue e gere nova release. O MSI é assinado pela TECLIB SAS. O EXE gerado pelo projeto ainda não possui assinatura institucional.
 
 **Build local em PowerShell** com Python 3.13 x64:
