@@ -12,8 +12,10 @@ if (-not $identidade.IsInRole([Security.Principal.WindowsBuiltInRole]::Administr
 }
 
 $pacote = Split-Path -Parent $PSScriptRoot
-if (-not (Test-Path -LiteralPath (Join-Path $pacote 'InstaladorGLPI.exe') -PathType Leaf)) {
-    Write-Warning "InstaladorGLPI.exe não encontrado em $pacote."
+# O nome do executável leva a tag da release (ex.: InstaladorGLPIv1.0.0.exe).
+$nomeExe = Get-ChildItem -LiteralPath $pacote -Filter 'InstaladorGLPI*.exe' -File | Select-Object -First 1 -ExpandProperty Name
+if (-not $nomeExe) {
+    Write-Warning "Executável InstaladorGLPI não encontrado em $pacote."
     exit 3
 }
 
@@ -29,7 +31,7 @@ if ($pacote.TrimEnd('\').StartsWith($env:ProgramFiles.TrimEnd('\') + '\', [Strin
     Copy-Item -Path (Join-Path $pacote '*') -Destination $pasta -Recurse -Force
 }
 
-$exe = Join-Path $pasta 'InstaladorGLPI.exe'
+$exe = Join-Path $pasta $nomeExe
 $log = Join-Path $destinoBase "instalacao-$data.log"
 New-Item -ItemType Directory -Path $destinoBase -Force | Out-Null
 

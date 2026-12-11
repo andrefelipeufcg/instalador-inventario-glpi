@@ -8,23 +8,23 @@ Siga o passo 1 do roteiro do ambiente correspondente: **Aceitar solicitações**
 
 ## 2. Baixe, confira e extraia
 
-1. Na página da release, baixe `InstaladorGLPI-Windows-x64.zip`.
+1. Na página da release, baixe `InstaladorGLPI-Windows-x64-<tag>.zip`.
 2. No PowerShell, confira o SHA-256 com o valor exibido ao lado do arquivo na página da release e desbloqueie o ZIP:
 
    ```powershell
-   Get-FileHash "$env:USERPROFILE\Downloads\InstaladorGLPI-Windows-x64.zip" -Algorithm SHA256
-   Unblock-File "$env:USERPROFILE\Downloads\InstaladorGLPI-Windows-x64.zip"
+   Get-FileHash "$env:USERPROFILE\Downloads\InstaladorGLPI-Windows-x64-<tag>.zip" -Algorithm SHA256
+   Unblock-File "$env:USERPROFILE\Downloads\InstaladorGLPI-Windows-x64-<tag>.zip"
    ```
 
    Se o SHA-256 for diferente, não continue.
-3. Clique com o botão direito no ZIP, escolha **Extrair tudo** e mantenha a pasta sugerida (`Downloads\InstaladorGLPI-Windows-x64`).
+3. Clique com o botão direito no ZIP, escolha **Extrair tudo** e mantenha a pasta sugerida (`Downloads\InstaladorGLPI-Windows-x64-<tag>`).
 
 ## 3. Execute o script
 
 Abra o **PowerShell como administrador** e rode a linha abaixo; ajuste o caminho se o pacote foi extraído em outra pasta.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\Downloads\InstaladorGLPI-Windows-x64\_internal\instalar-silencioso.ps1"
+powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\Downloads\InstaladorGLPI-Windows-x64-<tag>\_internal\instalar-silencioso.ps1"
 ```
 
 O script copia o pacote para `C:\Program Files\InstaladorGLPI\<data-hora>` (o instalador só é executado de uma pasta que apenas administradores podem alterar), inicia a instalação silenciosa e mostra o log no terminal. O log fica em `C:\Program Files\InstaladorGLPI\instalacao-<data-hora>.log`. Se o pacote já estiver dentro de `C:\Program Files`, ele é executado no próprio local.
