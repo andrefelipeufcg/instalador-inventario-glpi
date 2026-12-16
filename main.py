@@ -18,9 +18,9 @@ import win32process
 import win32security
 import win32com.client
 from win32com.shell import shell, shellcon
-from PyQt5.QtCore import Qt, QThread, QTimer, pyqtSignal
+from PyQt5.QtCore import QFileInfo, Qt, QThread, QTimer, pyqtSignal
 from PyQt5.QtGui import QFont
-from PyQt5.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
+from PyQt5.QtWidgets import (QApplication, QButtonGroup, QFileIconProvider, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
                              QPlainTextEdit, QRadioButton, QStackedWidget, QVBoxLayout, QWidget)
 
 from config_manager import public_config
@@ -395,6 +395,8 @@ def main():
         return run_silent(args.log_file, perform_apply_configuration if args.aplicar_configuracao else perform_silent_install)
 
     app = QApplication(sys.argv[:1])
+    # Mesmo ícone que o Explorer mostra para o .exe, na janela e nas caixas de mensagem.
+    app.setWindowIcon(QFileIconProvider().icon(QFileInfo(sys.executable)))
     if not require_administrator():
         return 1
     if not pacote_em_pasta_administrativa():
