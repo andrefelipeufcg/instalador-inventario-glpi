@@ -11,7 +11,7 @@ Instalador Windows x64 do GLPI Agent com aprovação no GLPI. Cada instalação 
    - confere o SHA-256 e a assinatura digital (TECLIB SAS) do MSI incluído no pacote;
    - instala o GLPI Agent 1.21 x64 como serviço, se ele ainda não estiver instalado. Se já estiver, mantém a instalação e atualiza só a configuração;
    - para o serviço, grava a configuração do agente (servidor de inventário, etiqueta do bloco e cliente OAuth do bloco) e confere o que foi gravado;
-   - executa um inventário imediato, com limite de 2 minutos, e inicia o serviço para os inventários agendados.
+   - executa um inventário imediato completo, com limite de 5 minutos, e inicia o serviço para os inventários agendados. Ao final, apaga o estado do último inventário do agente (`last_state.json`), para que o primeiro inventário agendado também seja completo, mesmo se o imediato for interrompido.
 
 O agente envia o inventário ao GLPI por HTTPS, com verificação do certificado, e não abre porta de escuta no computador. Só uma instalação por vez é aceita em cada computador.
 
@@ -82,7 +82,7 @@ Esse modo não contata o GLPI e mantém a configuração do agente.
 ## Conferir o resultado
 
 - Em **Ativos > Computadores**, confira se o **horário do último inventário** avançou e se a entidade e a localização estão corretas. O código `0` indica que o instalador terminou, não que o GLPI recebeu o inventário.
-- Se a rede estava indisponível, o serviço tenta de novo no próximo ciclo.
+- Se a rede estava indisponível ou o inventário imediato passou de 5 minutos, o serviço envia um inventário completo no próximo ciclo.
 - A pasta `C:\Program Files\InstaladorGLPI-Dados` guarda uma cópia do MSI usada pelo Windows em reparos do agente. Apague-a somente depois de desinstalar o agente.
 
 ## Gerar uma release
