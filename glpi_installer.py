@@ -273,7 +273,7 @@ def submit_initial_inventory(notify):
                         elapsed += interval
                         if elapsed < INVENTORY_TIMEOUT:
                             notify(f"Aguardando o agente enviar o primeiro inventário: {elapsed} de "
-                                   f"{INVENTORY_TIMEOUT} segundos. O agente já está instalado.")
+                                   f"{INVENTORY_TIMEOUT} segundos.")
                 notify("Tempo limite do inventário imediato atingido. O agente já está instalado; "
                        "o serviço enviará o inventário no próximo ciclo.")
             finally:
