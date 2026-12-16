@@ -54,7 +54,7 @@ Write-Host "Instalador encerrado. Código de saída: $codigo"
 switch ($codigo) {
     0 { Write-Host 'Agente instalado ou reconfigurado. Confira no GLPI se o horário do último inventário avançou.' }
     2 { Write-Warning 'Faltaram privilégios administrativos.' }
-    3 { Write-Warning 'Confira a conexão com o portal e o prazo da autorização, e tente novamente.' }
+    3 { Write-Warning 'Confira a conexão com o GLPI e o prazo da autorização, e tente novamente.' }
     5 { Write-Warning 'O instalador não conseguiu criar o arquivo de log.' }
     6 { Write-Warning "O pacote precisa estar em $destinoBase." }
     default { Write-Warning 'Confira a última etapa exibida acima antes de tentar novamente.' }

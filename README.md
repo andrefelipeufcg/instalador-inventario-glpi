@@ -116,6 +116,5 @@ Compress-Archive dist\InstaladorGLPI\* "InstaladorGLPI-Windows-x64-$env:INSTALAD
 
 ## Desenvolvimento
 
-- Testes: instale `requirements-windows.txt` e `portal/requirements.txt` na venv e execute `python -m unittest discover -s tests -v`.
+- Testes: instale `requirements-windows.txt` na venv e execute `python -m unittest discover -s tests -v`.
 - `.\build.ps1 -Portal <url> -PrepareOnly` prepara o MSI e as configurações sem gerar o executável, para rodar `python main.py` a partir do código.
-- [`portal/`](portal/) contém um portal de autorização independente do GLPI, com login Google, que atende o mesmo fluxo de solicitação e aprovação. `portal/dev_local.py` sobe esse portal na máquina do desenvolvedor, com login simulado e certificado autoassinado. `portal/dev_gui.py` abre a janela do instalador sem administrador e sem instalar o agente, para testar a aprovação.

@@ -32,7 +32,7 @@ ALTERACAO = (ntsecuritycon.FILE_WRITE_DATA | ntsecuritycon.FILE_APPEND_DATA | nt
              ntsecuritycon.GENERIC_WRITE | ntsecuritycon.GENERIC_ALL)
 SERVICE = "glpi-agent"
 KEY = r"SOFTWARE\GLPI-Agent"
-INVENTORY_TIMEOUT = 120
+INVENTORY_TIMEOUT = 300
 INVENTORY_PROGRESS_INTERVAL = 15
 KEY_SDDL = "O:BAD:P(A;CI;KA;;;SY)(A;CI;KA;;;BA)"
 PROVISION_LOCK = DATA_DIR / "provisionamento.lock"
@@ -90,7 +90,7 @@ def agent_settings(config):
     for name in ("server", "tag", "client_id", "client_secret"):
         value = config.get(name)
         if not isinstance(value, str) or not value.strip() or any(c in value for c in "\x00\r\n,"):
-            raise ValueError("Configuração inválida recebida do portal.")
+            raise ValueError("Configuração inválida recebida do GLPI.")
     url = urlsplit(config["server"])
     if url.scheme != "https" or not url.hostname or url.username or url.password or url.query or url.fragment:
         raise ValueError("Destino de inventário HTTPS inválido.")
@@ -247,9 +247,10 @@ def submit_initial_inventory(notify):
     bin_dir = agent_dir / "perl" / "bin"
     launcher, script = bin_dir / "glpi-agent.exe", bin_dir / "glpi-agent"
     if not launcher.is_file() or not script.is_file():
-        notify("Execução imediata indisponível. O serviço tentará enviar no próximo ciclo.")
+        notify("Agente instalado. O inventário imediato não está disponível; o serviço enviará no próximo ciclo.")
         return
-    notify(f"Executando o inventário agora (limite de {INVENTORY_TIMEOUT} segundos).")
+    notify(f"Agente instalado e configurado. Enviando o primeiro inventário para o computador aparecer "
+           f"no GLPI agora (até {INVENTORY_TIMEOUT} segundos; depois disso, o serviço envia no próximo ciclo).")
     try:
         # Usar o executável do BAT diretamente para encerrar o agente, não apenas o shell.
         with subprocess.Popen([str(launcher), str(script), "--force"], cwd=agent_dir,
@@ -266,13 +267,15 @@ def submit_initial_inventory(notify):
                         if exit_code:
                             notify(f"O agente encerrou com código {exit_code}. Confira o log do GLPI Agent.")
                         else:
-                            notify("O agente terminou a execução. Confirme no GLPI se o inventário foi recebido.")
+                            notify("Inventário imediato concluído. Confirme no GLPI se o computador apareceu.")
                         return
                     except subprocess.TimeoutExpired:
                         elapsed += interval
                         if elapsed < INVENTORY_TIMEOUT:
-                            notify(f"Aguardando o agente: {elapsed} de {INVENTORY_TIMEOUT} segundos.")
-                notify("Tempo limite atingido. A tentativa imediata será encerrada; o serviço tentará no próximo ciclo.")
+                            notify(f"Aguardando o agente enviar o primeiro inventário: {elapsed} de "
+                                   f"{INVENTORY_TIMEOUT} segundos. O agente já está instalado.")
+                notify("Tempo limite do inventário imediato atingido. O agente já está instalado; "
+                       "o serviço enviará o inventário no próximo ciclo.")
             finally:
                 if agent.poll() is None:
                     agent.kill()

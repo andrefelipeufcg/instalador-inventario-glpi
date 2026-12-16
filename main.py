@@ -79,7 +79,7 @@ class InstallThread(QThread):
         except ValueError as exc:
             self.message.emit(str(exc))
         except (OSError, RuntimeError, KeyError) as exc:
-            self.message.emit(f"Falha em {type(exc).__name__} (código {getattr(exc, 'winerror', None)}). Verifique o pacote, o portal e o serviço Windows.")
+            self.message.emit(f"Falha em {type(exc).__name__} (código {getattr(exc, 'winerror', None)}). Verifique o pacote, a conexão com o GLPI e o serviço Windows.")
         except Exception as exc:
             self.message.emit(f"Falha na instalação ({type(exc).__name__}).")
 
@@ -95,7 +95,7 @@ class MainWindow(QWidget):
         self.status.setWordWrap(True)
         self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
         layout.addWidget(self.status)
-        self.open_portal = QPushButton("Abrir o portal de autorização")
+        self.open_portal = QPushButton("Abrir a tela de aprovação do GLPI")
         self.open_portal.setMinimumHeight(38)
         self.open_portal.clicked.connect(self.open_in_browser)
         self.instructions = QLabel()
@@ -118,8 +118,8 @@ class MainWindow(QWidget):
         choice_hint = QLabel("Para autorizar a instalação, escolha em qual dispositivo você vai acessar o GLPI:")
         choice_hint.setWordWrap(True)
         choice_layout.addWidget(choice_hint)
-        self.choice_here = QRadioButton("Opção 1: abrir o portal de autorização neste dispositivo")
-        self.choice_other = QRadioButton("Opção 2: abrir o portal de autorização em outro dispositivo")
+        self.choice_here = QRadioButton("Opção 1: abrir a tela de aprovação do GLPI neste dispositivo")
+        self.choice_other = QRadioButton("Opção 2: abrir a tela de aprovação do GLPI em outro dispositivo")
         group = QButtonGroup(self)
         for button in (self.choice_here, self.choice_other):
             group.addButton(button)
@@ -196,7 +196,7 @@ class MainWindow(QWidget):
             f"No GLPI, acesse Configurar > Instalador do inventário e informe o código {code}, "
             "ou use o botão abaixo para abrir a tela de aprovação, com o código preenchido, no navegador padrão. "
             f"Entre com sua conta institucional, confira se o computador exibido é {machine} "
-            "e, ao terminar, clique em Sair no portal."
+            "e, ao terminar, clique em Sair no GLPI."
         )
         self.instructions.setText(
             "Em outro dispositivo, entre no GLPI com sua conta institucional. "
@@ -214,7 +214,7 @@ class MainWindow(QWidget):
         if not abrir_pela_sessao(url):
             QApplication.clipboard().setText(url)
             self.here_hint.setText("Não foi possível abrir o navegador. "
-                                   "O endereço foi copiado: cole-o no navegador e, ao terminar, clique em Sair no portal.")
+                                   "O endereço foi copiado: cole-o no navegador e, ao terminar, clique em Sair no GLPI.")
 
     def copy_code(self):
         QApplication.clipboard().setText(self.code_field.text())
@@ -227,7 +227,7 @@ class MainWindow(QWidget):
         self.status.setText("Autorização recebida. Acompanhe a execução no log.")
         self.status.show()
         self.log_panel.show()
-        self.show_message("Autorização recebida do portal.")
+        self.show_message("Autorização recebida do GLPI.")
 
     def show_message(self, message):
         if self.log_panel.isHidden():
@@ -250,7 +250,7 @@ class MainWindow(QWidget):
         self.log_panel.hide()
         self.log.clear()
         self.start.hide()
-        self.status.setText("Solicitando autorização ao portal…")
+        self.status.setText("Solicitando autorização ao GLPI…")
         self.status.show()
         self.thread.start()
 
@@ -283,7 +283,7 @@ def perform_silent_install(notify):
         notify(f"Falha: {ORIENTACAO_PASTA}")
         return 6
 
-    notify("Conferindo o pacote e solicitando autorização ao portal.")
+    notify("Conferindo o pacote e solicitando autorização ao GLPI.")
 
     def show_code(code, _portal, _machine):
         if not isinstance(code, str) or re.fullmatch(r"[A-Z0-9]{5}-[A-Z0-9]{5}", code) is None:
@@ -317,7 +317,7 @@ def perform_silent_install(notify):
 
 
 def perform_apply_configuration(notify):
-    """Modo de manutenção: ajusta a chave do agente, sem portal nem credenciais."""
+    """Modo de manutenção: ajusta a chave do agente, sem contatar o GLPI nem receber credenciais."""
     if not ctypes.windll.shell32.IsUserAnAdmin():
         notify("Falha: execute o instalador com privilégios administrativos.")
         return 2

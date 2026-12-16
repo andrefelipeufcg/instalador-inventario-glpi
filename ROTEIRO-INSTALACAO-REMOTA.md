@@ -92,7 +92,7 @@ Sem um canal de gestão aprovado ou acesso remoto já autorizado, use a opção 
 | --- | --- |
 | `0` | A instalação ou reconfiguração terminou. Confira o último inventário no GLPI. |
 | `2` | Faltaram privilégios administrativos. |
-| `3` | Confira o pacote completo, a conexão com o portal e o prazo da autorização. |
+| `3` | Confira o pacote completo, a conexão com o GLPI e o prazo da autorização. |
 | `4` | Consulte a última etapa do log para identificar a falha de instalação ou configuração. |
 | `5` | Confira se a pasta do log existe, se há permissão de escrita e se o arquivo já existe. |
 | `6` | Extraia o pacote em `C:\Program Files\InstaladorGLPI` ou em outra pasta que só administradores possam alterar. |
