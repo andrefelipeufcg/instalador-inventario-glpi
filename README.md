@@ -101,7 +101,7 @@ A tag entra no nome do ZIP (`InstaladorGLPI-Windows-x64-<tag>.zip`) e do execut�
 
 **Actions > Instalador Windows > Run workflow** gera um pacote de homologação como artefato, sem publicar release, com `hom-` e o início do commit no lugar da tag. O endereço do GLPI fica gravado no executável: mudar a variável não altera pacotes já publicados.
 
-Para usar outra versão do GLPI Agent, atualize a versão e o SHA-256 oficial em `build.ps1`, homologue e gere uma nova release. As Actions do workflow são fixadas por SHA de commit, com a versão em comentário. O executável gerado ainda não tem assinatura institucional. O arquivo [`.gitlab-ci.yml`](.gitlab-ci.yml) é uma alternativa de build para o GitLab interno.
+Para usar outra versão do GLPI Agent, atualize a versão e o SHA-256 oficial em `build.ps1`, homologue e gere uma nova release. As Actions do workflow são fixadas por SHA de commit, com a versão em comentário. O executável gerado ainda não tem assinatura institucional.
 
 **Build local** (PowerShell, Python 3.13 x64):
 
