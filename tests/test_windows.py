@@ -17,6 +17,9 @@ class WindowsTests(unittest.TestCase):
         self.enterContext(patch.object(installer, "DATA_DIR", folder / "dados"))
         self.enterContext(patch.object(installer, "PROVISION_LOCK", folder / "provision.lock"))
         self.registry = self.enterContext(patch.object(installer, "configure_registry"))
+        # Program Files temporário: os testes do inventário imediato nunca tocam o agente real.
+        self.enterContext(patch.object(installer.shell, "SHGetFolderPath", return_value=str(folder)))
+        self.estado = folder / "GLPI-Agent" / "var" / "https..__glpi.example.test_front_inventory.php" / "last_state.json"
 
     def test_invalid_target(self):
         for bad in ("http://glpi.example.test", "https://u:p@glpi.example.test", "https://a,https://b"):
@@ -65,6 +68,8 @@ class WindowsTests(unittest.TestCase):
 
     def test_inventory_timeout_reports_progress_and_stops_agent(self):
         messages = []
+        self.estado.parent.mkdir(parents=True)
+        self.estado.write_text("{}", encoding="utf-8")
         with patch.object(Path, "is_file", return_value=True), patch.object(installer.subprocess, "Popen") as popen:
             agent = popen.return_value.__enter__.return_value
             agent.wait.side_effect = installer.subprocess.TimeoutExpired("agent", 15)
@@ -77,10 +82,15 @@ class WindowsTests(unittest.TestCase):
         agent.kill.assert_called_once_with()
         self.assertEqual(Path(popen.call_args.args[0][0]).name, "glpi-agent.exe")
         self.assertFalse(any(name.upper().startswith("PERL") for name in popen.call_args.kwargs["env"]))
+        self.assertEqual(popen.call_args.args[0][2:], ["--force", "--full"])
+        # Interrompido no meio do envio: o estado gravado pelo agente não pode deixar o próximo ciclo parcial.
+        self.assertFalse(self.estado.exists())
 
     def test_inventory_exit_does_not_confirm_receipt(self):
         for code, expected in ((0, "Confirme no GLPI"), (1, "código 1")):
             with self.subTest(code=code), patch.object(Path, "is_file", return_value=True), patch.object(installer.subprocess, "Popen") as popen:
+                self.estado.parent.mkdir(parents=True, exist_ok=True)
+                self.estado.write_text("{}", encoding="utf-8")
                 messages = []
                 agent = popen.return_value.__enter__.return_value
                 agent.wait.return_value = code
@@ -88,6 +98,14 @@ class WindowsTests(unittest.TestCase):
                 installer.submit_initial_inventory(messages.append)
                 self.assertIn(expected, messages[-1])
                 agent.kill.assert_not_called()
+                self.assertFalse(self.estado.exists())
+
+    def test_inventory_without_state_file_or_launch_failure(self):
+        messages = []
+        with patch.object(Path, "is_file", return_value=True), \
+                patch.object(installer.subprocess, "Popen", side_effect=OSError("falha")):
+            installer.submit_initial_inventory(messages.append)
+        self.assertEqual(messages[-1], "Não foi possível executar o inventário imediato. Confira o log do GLPI Agent.")
 
     def test_failed_registry_configuration_restarts_previous_service(self):
         self.registry.side_effect = [ValueError("A proteção da configuração do agente não foi confirmada.")]

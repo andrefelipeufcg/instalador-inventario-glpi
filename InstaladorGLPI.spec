@@ -2,11 +2,29 @@ from pathlib import Path
 import json
 import os
 import re
+from PyInstaller.utils.win32.versioninfo import (FixedFileInfo, StringFileInfo, StringStruct, StringTable,
+                                                 VarFileInfo, VarStruct, VSVersionInfo)
 root = Path(SPECPATH)
 # A tag da release entra no nome do executável (ex.: InstaladorGLPIv1.0.0.exe).
 versao = os.environ.get('INSTALADOR_VERSAO', '')
 if not re.fullmatch(r'[A-Za-z0-9._-]*', versao):
     raise ValueError("Versão do instalador inválida.")
+# Propriedades > Detalhes do .exe: a tag fica em "Versão do produto"; "Versão do arquivo" só aceita números.
+numeros = re.match(r'v(\d+)\.(\d+)\.(\d+)', versao)
+numeros = tuple(int(n) for n in numeros.groups()) + (0,) if numeros else (0, 0, 0, 0)
+if max(numeros) > 0xFFFF:
+    raise ValueError("Versão do instalador inválida.")
+versao_info = VSVersionInfo(
+    ffi=FixedFileInfo(filevers=numeros, prodvers=numeros),
+    kids=[StringFileInfo([StringTable('041604B0', [
+        StringStruct('CompanyName', 'STI/UFCG'),
+        StringStruct('FileDescription', 'Instalador do inventário GLPI'),
+        StringStruct('FileVersion', versao or 'desenvolvimento'),
+        StringStruct('ProductName', 'Instalador do inventário GLPI'),
+        StringStruct('ProductVersion', versao or 'desenvolvimento'),
+        StringStruct('OriginalFilename', f'InstaladorGLPI{versao}.exe'),
+        StringStruct('LegalCopyright', 'STI/UFCG'),
+    ])]), VarFileInfo([VarStruct('Translation', [0x0416, 1200])])])
 metadata = root / 'build' / 'public.json'
 public = json.loads(metadata.read_text(encoding='utf-8'))
 msi = public['msi']
@@ -15,7 +33,7 @@ if msi != Path(msi).name or not msi.endswith('-x64.msi'):
 # Grava somente os três valores públicos no módulo compilado do aplicativo.
 settings = tuple(public[key] for key in ('portal', 'msi', 'sha256'))
 (root / 'build' / 'release_settings.py').write_text(
-    'SETTINGS = ' + repr(settings) + '\n', encoding='utf-8')
+    'SETTINGS = ' + repr(settings) + '\nVERSAO = ' + repr(versao) + '\n', encoding='utf-8')
 a = Analysis(
     ['main.py'],
     pathex=[str(root / 'build')],
@@ -48,6 +66,7 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     manifest='app.manifest',
+    version=versao_info,
 )
 coll = COLLECT(
     exe,

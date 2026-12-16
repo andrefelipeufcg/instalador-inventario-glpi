@@ -253,7 +253,7 @@ def submit_initial_inventory(notify):
            f"no GLPI agora (até {INVENTORY_TIMEOUT} segundos; depois disso, o serviço envia no próximo ciclo).")
     try:
         # Usar o executável do BAT diretamente para encerrar o agente, não apenas o shell.
-        with subprocess.Popen([str(launcher), str(script), "--force"], cwd=agent_dir,
+        with subprocess.Popen([str(launcher), str(script), "--force", "--full"], cwd=agent_dir,
                               env={**{k: v for k, v in os.environ.items() if not k.upper().startswith("PERL")},
                                    "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -273,7 +273,7 @@ def submit_initial_inventory(notify):
                         elapsed += interval
                         if elapsed < INVENTORY_TIMEOUT:
                             notify(f"Aguardando o agente enviar o primeiro inventário: {elapsed} de "
-                                   f"{INVENTORY_TIMEOUT} segundos. O agente já está instalado.")
+                                   f"{INVENTORY_TIMEOUT} segundos.")
                 notify("Tempo limite do inventário imediato atingido. O agente já está instalado; "
                        "o serviço enviará o inventário no próximo ciclo.")
             finally:
@@ -281,6 +281,14 @@ def submit_initial_inventory(notify):
                     agent.kill()
     except OSError:
         notify("Não foi possível executar o inventário imediato. Confira o log do GLPI Agent.")
+    finally:
+        # O agente grava o last_state.json antes de enviar; sem ele, o próximo ciclo do serviço sai completo
+        # mesmo que este envio tenha sido interrompido ou falhado.
+        try:
+            for estado in (agent_dir / "var").glob("*/last_state.json"):
+                estado.unlink(missing_ok=True)
+        except OSError:
+            notify("Não foi possível limpar o estado do último inventário; o próximo ciclo do serviço pode ser parcial.")
 
 
 def abrir_trava():
