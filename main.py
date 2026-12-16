@@ -27,6 +27,11 @@ from config_manager import public_config
 from glpi_installer import ConfiguracaoNaoConfirmada, aplicar_configuracao, install_agent, pacote_em_pasta_administrativa
 from pairing import obtain_config
 
+try:
+    from release_settings import VERSAO  # gerado pelo .spec no build; fora do executável não existe
+except ImportError:
+    VERSAO = ""
+TITULO = "Instalador de inventário · UFCG" + (f" ({VERSAO})" if VERSAO else "")
 ORIENTACAO_PASTA = r"Extraia o pacote do instalador em C:\Program Files\InstaladorGLPI e execute novamente."
 CLSID_SHELL_WINDOWS = "{9BA05972-F6A8-11CF-A442-00A0C90A8F39}"
 SID_TOP_LEVEL_BROWSER = pywintypes.IID("{4C96BE40-915C-11CF-99D3-00AA004AE837}")
@@ -87,7 +92,7 @@ class InstallThread(QThread):
 class MainWindow(QWidget):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Instalador de inventário · UFCG")
+        self.setWindowTitle(TITULO)
         self.resize(600, 340)
         layout = QVBoxLayout(self)
         self.status = QLabel("Inicie a instalação para obter o código de autorização.")
@@ -267,7 +272,7 @@ def require_administrator():
     """Encerra com aviso de botão único quando não está elevado; devolve True se pode continuar."""
     if ctypes.windll.shell32.IsUserAnAdmin():
         return True
-    box = QMessageBox(QMessageBox.Critical, "Instalador de inventário · UFCG",
+    box = QMessageBox(QMessageBox.Critical, TITULO,
                       "Este instalador precisa ser executado como administrador.\n\n"
                       "Feche esta janela, clique com o botão direito no executável e escolha "
                       "\"Executar como administrador\".", QMessageBox.NoButton)
@@ -393,7 +398,7 @@ def main():
     if not require_administrator():
         return 1
     if not pacote_em_pasta_administrativa():
-        QMessageBox.critical(None, "Instalador de inventário · UFCG", ORIENTACAO_PASTA)
+        QMessageBox.critical(None, TITULO, ORIENTACAO_PASTA)
         return 6
     window = MainWindow()
     window.show()

@@ -97,7 +97,7 @@ O workflow [`release.yml`](.github/workflows/release.yml) roda os testes, baixa 
 | `vX.Y.Z` | `PROVISIONING_URL_PROD` | Release estável, marcada como **Latest**, com `instalar-silencioso-producao.ps1` |
 | `vX.Y.Z-hom` | `PROVISIONING_URL_HOM` | Pré-release, com `instalar-silencioso-homologacao.ps1` |
 
-A tag entra no nome do ZIP (`InstaladorGLPI-Windows-x64-<tag>.zip`) e do executável (`InstaladorGLPI<tag>.exe`). Também aparece em **Propriedades > Detalhes** do executável: **Versão do produto** mostra a tag; **Versão do arquivo** só aceita números (`1.0.0.0` na `v1.0.0`).
+A tag entra no nome do ZIP (`InstaladorGLPI-Windows-x64-<tag>.zip`) e do executável (`InstaladorGLPI<tag>.exe`). Também aparece no título da janela e em **Propriedades > Detalhes** do executável: **Versão do produto** mostra a tag; **Versão do arquivo** só aceita números (`1.0.0.0` na `v1.0.0`).
 
 **Actions > Instalador Windows > Run workflow** gera um pacote de homologação como artefato, sem publicar release, com `hom-` e o início do commit no lugar da tag. O endereço do GLPI fica gravado no executável: mudar a variável não altera pacotes já publicados.
 

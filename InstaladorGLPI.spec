@@ -33,7 +33,7 @@ if msi != Path(msi).name or not msi.endswith('-x64.msi'):
 # Grava somente os três valores públicos no módulo compilado do aplicativo.
 settings = tuple(public[key] for key in ('portal', 'msi', 'sha256'))
 (root / 'build' / 'release_settings.py').write_text(
-    'SETTINGS = ' + repr(settings) + '\n', encoding='utf-8')
+    'SETTINGS = ' + repr(settings) + '\nVERSAO = ' + repr(versao) + '\n', encoding='utf-8')
 a = Analysis(
     ['main.py'],
     pathex=[str(root / 'build')],
