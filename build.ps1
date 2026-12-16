@@ -4,7 +4,7 @@ Set-Location $PSScriptRoot
 $uri = $null
 if (![Uri]::TryCreate($Portal, 'Absolute', [ref]$uri) -or $uri.Scheme -ne 'https' -or
     $uri.UserInfo -or $uri.Query -or $uri.Fragment -or $uri.AbsolutePath -notmatch '^(/[A-Za-z0-9._~-]+)*/?$') {
-    throw 'Informe a URL HTTPS pública do portal (origem, ou origem mais o caminho do plugin), sem usuário ou parâmetros.'
+    throw 'Informe a URL HTTPS pública do GLPI (origem, ou origem mais o caminho do plugin), sem usuário ou parâmetros.'
 }
 $version = '1.21'
 $name = "GLPI-Agent-$version-x64.msi"

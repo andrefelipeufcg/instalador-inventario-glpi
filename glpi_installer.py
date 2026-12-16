@@ -90,7 +90,7 @@ def agent_settings(config):
     for name in ("server", "tag", "client_id", "client_secret"):
         value = config.get(name)
         if not isinstance(value, str) or not value.strip() or any(c in value for c in "\x00\r\n,"):
-            raise ValueError("Configuração inválida recebida do portal.")
+            raise ValueError("Configuração inválida recebida do GLPI.")
     url = urlsplit(config["server"])
     if url.scheme != "https" or not url.hostname or url.username or url.password or url.query or url.fragment:
         raise ValueError("Destino de inventário HTTPS inválido.")

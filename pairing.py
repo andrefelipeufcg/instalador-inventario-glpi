@@ -50,11 +50,11 @@ def wait(seconds, cancelled):
 def obtain_config(portal, notify, cancelled, on_code=None):
     address = urlsplit(portal)
     if address.scheme != "https":
-        raise ValueError("Portal precisa usar HTTPS.")
+        raise ValueError("O endereço do GLPI precisa usar HTTPS.")
     if address.hostname and (address.hostname == "invalid" or address.hostname.endswith(".invalid")):
         raise ValueError(
             "Este instalador foi gerado com um endereço fictício de teste. "
-            "Solicite à equipe responsável uma versão configurada com o endereço real do portal."
+            "Solicite à equipe responsável uma versão configurada com o endereço real do GLPI."
         )
     client = build_opener(NoRedirect())
     def post(path, body, bearer=None):
@@ -116,11 +116,11 @@ def obtain_config(portal, notify, cancelled, on_code=None):
             if status == 200:
                 return config
             if status != 202:
-                raise ValueError("Resposta inesperada do portal.")
+                raise ValueError("Resposta inesperada do GLPI.")
     except HTTPError as exc:
         if claiming and exc.code in (403, 410):
             raise ValueError("Solicitação expirada, consumida ou sem permissão. Inicie novamente.") from None
-        raise ValueError(f"O portal respondeu HTTP {exc.code}. Confira a configuração com a equipe.") from None
+        raise ValueError(f"O GLPI respondeu HTTP {exc.code}. Confira a configuração com a equipe.") from None
     except (URLError, OSError) as exc:
         reason = getattr(exc, "reason", exc)
         if isinstance(reason, ssl.SSLCertVerificationError):
