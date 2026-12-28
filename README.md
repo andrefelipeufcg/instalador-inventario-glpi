@@ -49,6 +49,12 @@ Roteiros prontos:
 
 Quando o GLPI recusa temporariamente novas solicitações (por exemplo, por limite de solicitações da mesma rede), o instalador aguarda e tenta de novo até três vezes. Enquanto aguarda a aprovação, ele tolera erros temporários do servidor por até 5 minutos.
 
+## GLPI Agent Monitor
+
+O instalador do Windows não instala o GLPI Agent Monitor, o ícone do agente na bandeja. O Monitor roda com a conta do usuário, que não pode ler a configuração protegida do agente, e mostraria "Erro ao carregar as configurações do GLPI Agent" (0x00000002) a cada logon. Ele também depende do servidor HTTP local do agente, que o instalador mantém desligado.
+
+Em computadores instalados por versões anteriores, que incluíam o Monitor, execute o instalador de novo ou o modo `--aplicar-configuracao`. Os dois encerram o Monitor, removem o executável, o atalho e a inicialização automática e gravam `AgentMonitor=0`, a opção que o MSI relê ao atualizar o agente. Se um **reparo** do MSI trouxer o Monitor de volta, execute `--aplicar-configuracao` novamente.
+
 ## Atualizar o GLPI Agent
 
 Ao atualizar o GLPI Agent pelo MSI, execute na mesma rotina, como administrador:

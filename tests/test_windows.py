@@ -1,10 +1,12 @@
 import os
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 if os.name == "nt":
+    import winreg
     import glpi_installer as installer
 
 
@@ -37,6 +39,7 @@ class WindowsTests(unittest.TestCase):
             self.assertEqual(list(installer.DATA_DIR.iterdir()), [copia])
             self.registry.assert_called_once_with({})
             self.assertIn("RUNNOW=0", args)
+            self.assertEqual([arg for arg in args if "MONITOR" in str(arg)], ["AGENTMONITOR=0"])
             self.assertFalse(any("fake-sensitive" in arg or "OAUTH" in arg for arg in args))
 
     def test_unverified_msi_keeps_previous_copy(self):
@@ -48,6 +51,128 @@ class WindowsTests(unittest.TestCase):
                 installer.install_agent(Path(__file__), "digest", self.config, lambda _: None)
         self.assertEqual(previous.read_text(encoding="utf-8"), "anterior")
         self.assertEqual(list(installer.DATA_DIR.iterdir()), [previous])
+
+    def monitor(self):
+        """Monitor instalado em HKCU e pastas temporárias: o teste nunca toca o agente nem o Registro reais."""
+        base = rf"Software\UFCG-GLPI-Teste-{uuid.uuid4().hex}"
+        self.addCleanup(installer.win32api.RegDeleteTree, winreg.HKEY_CURRENT_USER, base)
+        self.enterContext(patch.object(installer.winreg, "HKEY_LOCAL_MACHINE", winreg.HKEY_CURRENT_USER))
+        self.enterContext(patch.object(installer, "KEY", rf"{base}\GLPI-Agent"))
+        self.enterContext(patch.object(installer, "RUN_KEY", rf"{base}\Run"))
+        self.processos = self.enterContext(patch.object(installer.win32ts, "WTSEnumerateProcesses", return_value=()))
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf"{base}\Run") as run:
+            winreg.SetValueEx(run, "GLPI-AgentMonitor", 0, winreg.REG_SZ, "monitor.exe")
+            winreg.SetValueEx(run, "Outro", 0, winreg.REG_SZ, "mantido")
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf"{base}\GLPI-Agent\Installer") as key:
+            winreg.SetValueEx(key, "AgentMonitor", 0, winreg.REG_SZ, "1")
+        pasta = Path(installer.shell.SHGetFolderPath(0, 0, 0, 0))
+        self.exe = pasta / "GLPI-Agent" / "perl" / "bin" / "GLPI-AgentMonitor-x64.exe"
+        self.exe.parent.mkdir(parents=True)
+        self.exe.write_bytes(b"monitor")
+        self.agente = self.exe.with_name("glpi-agent.exe")
+        self.agente.write_bytes(b"agente")
+        self.atalho = pasta / "GLPI Agent Monitor.lnk"
+        self.atalho.write_bytes(b"atalho")
+
+    def valor(self, chave, nome):
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, chave) as key:
+                return winreg.QueryValueEx(key, nome)
+        except FileNotFoundError:
+            return None
+
+    def test_monitor_is_removed_and_a_second_run_changes_nothing(self):
+        self.monitor()
+        for mensagens in (["GLPI Agent Monitor removido deste computador."], []):
+            recebidas = []
+            installer.remover_monitor(recebidas.append)
+            self.assertEqual(recebidas, mensagens)
+            self.assertIsNone(self.valor(installer.RUN_KEY, "GLPI-AgentMonitor"))
+            self.assertEqual(self.valor(installer.RUN_KEY, "Outro")[0], "mantido")
+            self.assertEqual(self.valor(rf"{installer.KEY}\Installer", "AgentMonitor"), ("0", winreg.REG_SZ))
+            self.assertFalse(self.exe.exists() or self.atalho.exists())
+            self.assertTrue(self.agente.exists())
+
+    def test_computer_without_monitor_has_nothing_to_remove(self):
+        mensagens = []
+        with patch.object(installer.winreg, "OpenKey", side_effect=FileNotFoundError), \
+                patch.object(installer.win32ts, "WTSEnumerateProcesses", return_value=()):
+            installer.remover_monitor(mensagens.append)
+        self.assertEqual(mensagens, [])
+
+    def test_only_the_monitor_of_the_official_folder_is_closed(self):
+        self.monitor()
+        outro = r"C:\Outra pasta\GLPI-AgentMonitor-x64.exe"
+        self.processos.return_value = ((1, 10, "explorer.exe", None), (1, 20, self.exe.name, None), (2, 30, self.exe.name, None))
+        caminhos = {20: str(self.exe).upper(), 30: outro}
+        with patch.object(installer.win32security, "AdjustTokenPrivileges"), \
+                patch.object(installer.win32api, "OpenProcess", side_effect=lambda _a, _h, pid: Mock(pid=pid)) as abrir, \
+                patch.object(installer.win32process, "GetModuleFileNameEx", side_effect=lambda p, _m: caminhos[p.pid]), \
+                patch.object(installer.win32event, "WaitForSingleObject"), \
+                patch.object(installer.win32api, "TerminateProcess") as encerrar:
+            installer.remover_monitor(lambda _: None)
+        self.assertEqual([call.args[2] for call in abrir.call_args_list], [20, 30])
+        self.assertEqual([call.args[0].pid for call in encerrar.call_args_list], [20])
+
+    def test_partial_failure_is_reported_and_the_other_items_are_removed(self):
+        self.monitor()
+        original = Path.unlink
+
+        def em_uso(caminho, *args, **kwargs):
+            if caminho == self.exe:
+                raise PermissionError(13, "em uso", str(caminho), 32)
+            return original(caminho, *args, **kwargs)
+
+        mensagens = []
+        with patch.object(Path, "unlink", em_uso):
+            installer.remover_monitor(mensagens.append)
+        self.assertEqual(len(mensagens), 1)
+        self.assertIn("executável do GLPI Agent Monitor (código 32)", mensagens[0])
+        self.assertIsNone(self.valor(installer.RUN_KEY, "GLPI-AgentMonitor"))
+        self.assertFalse(self.atalho.exists())
+
+    def test_apply_configuration_also_removes_the_monitor(self):
+        self.monitor()
+        installer.aplicar_configuracao(lambda _: None)
+        self.registry.assert_called_once_with({}, remover_se_falhar=False)
+        self.assertFalse(self.exe.exists())
+
+    def reconfigurar(self, mensagens):
+        """Reexecução com o agente já instalado e o serviço ativo, sem serviço nem MSI reais."""
+        self.enterContext(patch.object(installer, "verificar_assinatura_msi"))
+        self.enterContext(patch.object(installer, "service_status", return_value=installer.win32service.SERVICE_RUNNING))
+        self.enterContext(patch.object(installer, "submit_initial_inventory"))
+        scm = self.enterContext(patch.object(installer, "win32service", wraps=installer.win32service))
+        scm.OpenSCManager = scm.OpenService = scm.CloseServiceHandle = Mock()
+        scm.QueryServiceConfig = Mock(return_value=(None,) * 7 + ("LocalSystem",))
+        self.servico = self.enterContext(patch.object(installer, "win32serviceutil"))
+        self.enterContext(patch.object(installer.subprocess, "run", side_effect=AssertionError("MSI não deveria rodar")))
+        installer.install_agent(Path(__file__), "digest", self.config, mensagens.append)
+
+    def test_running_again_with_the_agent_installed_removes_the_monitor(self):
+        self.monitor()
+        mensagens = []
+        self.reconfigurar(mensagens)
+        self.assertFalse(self.exe.exists())
+        self.assertIn("removido", " ".join(mensagens))
+        self.servico.StartService.assert_called_once_with(installer.SERVICE)
+
+    def test_monitor_failure_keeps_the_configuration_and_the_service(self):
+        self.monitor()
+        mensagens = []
+        with patch.object(Path, "unlink", side_effect=PermissionError(13, "em uso", "x", 32)):
+            self.reconfigurar(mensagens)
+        self.registry.assert_called_once()
+        self.servico.StartService.assert_called_once_with(installer.SERVICE)
+        self.assertIn("Não foi possível remover", " ".join(mensagens))
+        self.assertIn("Serviço em execução", mensagens[-1])
+
+    def test_configuration_failure_restarts_the_service(self):
+        self.monitor()
+        self.registry.side_effect = ValueError("não confirmada")
+        with self.assertRaisesRegex(ValueError, "não confirmada"):
+            self.reconfigurar([])
+        self.servico.StartService.assert_called_once_with(installer.SERVICE)
 
     def test_registry_properties(self):
         pairs = installer.agent_settings(self.config)

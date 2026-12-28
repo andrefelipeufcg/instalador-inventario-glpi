@@ -11,11 +11,14 @@ from urllib.parse import urlsplit
 
 import win32api
 import win32con
+import win32event
 import win32file
+import win32process
 import win32security
 import win32service
 import win32serviceutil
 import win32transaction
+import win32ts
 import winerror
 import pywintypes
 import ntsecuritycon
@@ -32,6 +35,7 @@ ALTERACAO = (ntsecuritycon.FILE_WRITE_DATA | ntsecuritycon.FILE_APPEND_DATA | nt
              ntsecuritycon.GENERIC_WRITE | ntsecuritycon.GENERIC_ALL)
 SERVICE = "glpi-agent"
 KEY = r"SOFTWARE\GLPI-Agent"
+RUN_KEY = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
 INVENTORY_TIMEOUT = 300
 INVENTORY_PROGRESS_INTERVAL = 15
 KEY_SDDL = "O:BAD:P(A;CI;KA;;;SY)(A;CI;KA;;;BA)"
@@ -306,6 +310,61 @@ def abrir_trava():
         raise ValueError("Outra configuração do agente está em andamento.") from exc
 
 
+def _encerrar_monitor(exe):
+    """Encerra o Monitor em todas as sessões, só quando o processo é o do executável informado."""
+    pids = [pid for _, pid, nome, _ in win32ts.WTSEnumerateProcesses() if nome.lower() == exe.name.lower()]
+    if not pids:
+        return
+    # O Monitor roda na conta de quem fez logon; sem este privilégio, o administrador não abre o processo.
+    token = win32security.OpenProcessToken(win32api.GetCurrentProcess(),
+                                           win32con.TOKEN_ADJUST_PRIVILEGES | win32con.TOKEN_QUERY)
+    win32security.AdjustTokenPrivileges(token, False, [
+        (win32security.LookupPrivilegeValue(None, win32security.SE_DEBUG_NAME), win32con.SE_PRIVILEGE_ENABLED)])
+    for pid in pids:
+        processo = win32api.OpenProcess(win32con.PROCESS_QUERY_INFORMATION | win32con.PROCESS_VM_READ |
+                                        win32con.PROCESS_TERMINATE | win32con.SYNCHRONIZE, False, pid)
+        try:
+            if os.path.normcase(win32process.GetModuleFileNameEx(processo, 0)) == os.path.normcase(exe):
+                win32api.TerminateProcess(processo, 0)
+                win32event.WaitForSingleObject(processo, 10000)
+        finally:
+            processo.Close()
+
+
+def remover_monitor(notify):
+    """Remove o GLPI Agent Monitor deixado por instalações anteriores; uma falha vira aviso e não interrompe.
+
+    O Monitor roda na conta do usuário, que não lê a chave protegida do agente, e depende do HTTP local desligado."""
+    exe = (Path(shell.SHGetFolderPath(0, shellcon.CSIDL_PROGRAM_FILES, 0, 0)) /
+           "GLPI-Agent" / "perl" / "bin" / "GLPI-AgentMonitor-x64.exe")
+    atalho = Path(shell.SHGetFolderPath(0, shellcon.CSIDL_COMMON_PROGRAMS, 0, 0)) / "GLPI Agent Monitor.lnk"
+    havia = exe.is_file()
+
+    def apagar_inicializacao():
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, RUN_KEY, 0, winreg.KEY_SET_VALUE | winreg.KEY_WOW64_64KEY) as key:
+            winreg.DeleteValue(key, "GLPI-AgentMonitor")
+
+    def gravar_opcao():
+        # O MSI relê este valor ao atualizar o agente.
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, rf"{KEY}\Installer", 0,
+                            winreg.KEY_SET_VALUE | winreg.KEY_WOW64_64KEY) as key:
+            winreg.SetValueEx(key, "AgentMonitor", 0, winreg.REG_SZ, "0")
+
+    for falha, etapa in (("remover a inicialização automática", apagar_inicializacao),
+                         ("gravar a opção de não instalar", gravar_opcao),
+                         ("encerrar o processo", lambda: _encerrar_monitor(exe)),
+                         ("remover o executável", exe.unlink),
+                         ("remover o atalho", atalho.unlink)):
+        try:
+            etapa()
+        except FileNotFoundError:
+            pass
+        except (OSError, pywintypes.error) as exc:
+            notify(f"Não foi possível {falha} do GLPI Agent Monitor (código {exc.winerror}).")
+    if havia and not exe.exists():
+        notify("GLPI Agent Monitor removido deste computador.")
+
+
 def aplicar_configuracao(notify):
     """Ajusta a chave de um agente já instalado; não recebe, altera nem remove credenciais."""
     trava = abrir_trava()
@@ -313,6 +372,7 @@ def aplicar_configuracao(notify):
         with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, KEY, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY):
             pass
         configure_registry({}, remover_se_falhar=False)
+        remover_monitor(notify)
         notify("Configuração do agente aplicada e conferida.")
     finally:
         trava.Close()
@@ -334,8 +394,7 @@ def install_agent(msi, checksum, config, notify):
             notify("Instalando o serviço do GLPI Agent.")
             result = subprocess.run([str(SYSTEM32 / "msiexec.exe"), "/i", str(msi), "/qn", "/norestart",
                                      "EXECMODE=1", "RUNNOW=0", "NO_HTTPD=1", "NO_SSL_CHECK=0",
-                                     "ADD_FIREWALL_EXCEPTION=0", "AGENTMONITOR=1",
-                                     "AGENTMONITOR_NEWTICKET_SCREENSHOT=0"],
+                                     "ADD_FIREWALL_EXCEPTION=0", "AGENTMONITOR=0"],
                                     creationflags=subprocess.CREATE_NO_WINDOW)
             if result.returncode not in (0, 3010):
                 raise ValueError(f"O MSI retornou o código {result.returncode}.")
@@ -377,6 +436,7 @@ def install_agent(msi, checksum, config, notify):
             notify("Iniciando o serviço para manter os inventários agendados.")
             win32serviceutil.StartService(SERVICE)
         win32serviceutil.WaitForServiceStatus(SERVICE, win32service.SERVICE_RUNNING, 60)
+        remover_monitor(notify)
         notify(f"Serviço em execução com a etiqueta {settings['tag']}. Confira o horário do inventário e a entidade no GLPI.")
     finally:
         trava.Close()
