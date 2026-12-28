@@ -1,9 +1,14 @@
+import ast
 import io
+import json
+import socket
+import ssl
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
-from pairing import obtain_config
+from pairing import agent_settings, obtain_config
 
 
 class PairingTests(unittest.TestCase):
@@ -45,6 +50,46 @@ class PairingTests(unittest.TestCase):
             opener.return_value.open.side_effect = [created, gone]
             with self.assertRaisesRegex(ValueError, "expirada"):
                 obtain_config("https://glpi.test/plugins/instaladorinventario", lambda _: None, lambda: False)
+
+    def failure(self, error):
+        with patch("pairing.build_opener") as opener:
+            opener.return_value.open.side_effect = error
+            with self.assertRaises(ValueError) as raised:
+                obtain_config("https://glpi.test/plugins/x", lambda _: None, lambda: False)
+        return str(raised.exception)
+
+    def test_certificate_failure_has_the_same_message_on_every_system(self):
+        antigo = ssl.SSLError(1, "certificate verify failed")  # Python 3.6 não tem SSLCertVerificationError.
+        antigo.reason = "CERTIFICATE_VERIFY_FAILED"
+        for error in (URLError(antigo), URLError(ssl.CertificateError("nome diferente")), ssl.CertificateError("nome diferente")):
+            with self.subTest(error=error):
+                message = self.failure(error)
+                self.assertIn("Não foi possível validar o certificado TLS.", message)
+                self.assertNotIn("Windows", message)
+
+    def test_socket_timeout_is_reported_as_timeout(self):
+        self.assertIn("tempo de espera", self.failure(socket.timeout("timed out")))
+
+    def test_informed_machine_name_is_sent_and_shown(self):
+        created = self.reply(b'{"device":"d","code":"ABCDE-FGH23","expires_in":600}', 201)
+        shown = []
+        with patch("pairing.build_opener") as opener, patch("pairing.time.sleep"):
+            opener.return_value.open.side_effect = [created, self.reply(b'{"tag":"t"}', 200)]
+            obtain_config("https://glpi.test/plugins/x", lambda _: None, lambda: False, lambda *args: shown.append(args), "servidor-01")
+        self.assertEqual(json.loads(opener.return_value.open.call_args_list[0].args[0].data), {"machine": "servidor-01"})
+        self.assertEqual(shown, [("ABCDE-FGH23", "https://glpi.test/plugins/x", "servidor-01")])
+
+    def test_shared_code_keeps_the_syntax_of_python_3_6(self):
+        for name in ("pairing.py",):
+            source = (Path(__file__).resolve().parent.parent / name).read_text(encoding="utf-8")
+            ast.parse(source, name, feature_version=(3, 6))
+
+    def test_configuration_from_glpi_is_validated(self):
+        config = {"server": "https://glpi.test/front/inventory.php", "tag": "1", "client_id": "c", "client_secret": "s"}
+        self.assertEqual(agent_settings(config)["oauth-client-secret"], "s")
+        for name, value in (("server", "http://glpi.test"), ("tag", " "), ("client_id", "a,b"), ("client_secret", "a\nb"), ("tag", None)):
+            with self.subTest(name=name, value=value), self.assertRaises(ValueError):
+                agent_settings({**config, name: value})
 
     def reply(self, payload, status):
         response = MagicMock()

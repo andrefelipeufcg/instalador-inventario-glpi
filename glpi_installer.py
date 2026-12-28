@@ -7,7 +7,6 @@ import sys
 import winreg
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.parse import urlsplit
 
 import win32api
 import win32con
@@ -23,6 +22,8 @@ import winerror
 import pywintypes
 import ntsecuritycon
 from win32com.shell import shell, shellcon
+
+from pairing import agent_settings
 
 SYSTEM32 = Path(win32api.GetSystemDirectory())
 # Pasta persistente: guarda o MSI usado na instalação (origem de reparos) e a trava de execução.
@@ -88,19 +89,6 @@ def pacote_em_pasta_administrativa():
         return True
     base = Path(sys.executable).resolve().parent
     return all(map(pasta_administrativa, (base.parent, base, Path(sys._MEIPASS))))
-
-
-def agent_settings(config):
-    for name in ("server", "tag", "client_id", "client_secret"):
-        value = config.get(name)
-        if not isinstance(value, str) or not value.strip() or any(c in value for c in "\x00\r\n,"):
-            raise ValueError("Configuração inválida recebida do GLPI.")
-    url = urlsplit(config["server"])
-    if url.scheme != "https" or not url.hostname or url.username or url.password or url.query or url.fragment:
-        raise ValueError("Destino de inventário HTTPS inválido.")
-    return {"server": config["server"], "tag": config["tag"], "oauth-client-id": config["client_id"],
-            "oauth-client-secret": config["client_secret"], "no-ssl-check": "0", "debug": "0",
-            "no-httpd": "1", "delaytime": "10"}
 
 
 def atributos_de_seguranca(sddl):
