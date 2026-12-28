@@ -47,7 +47,21 @@ def wait(seconds, cancelled):
     return not cancelled()
 
 
-def obtain_config(portal, notify, cancelled, on_code=None):
+def agent_settings(config):
+    for name in ("server", "tag", "client_id", "client_secret"):
+        value = config.get(name)
+        if not isinstance(value, str) or not value.strip() or any(c in value for c in "\x00\r\n,"):
+            raise ValueError("Configuração inválida recebida do GLPI.")
+    url = urlsplit(config["server"])
+    if url.scheme != "https" or not url.hostname or url.username or url.password or url.query or url.fragment:
+        raise ValueError("Destino de inventário HTTPS inválido.")
+    return {"server": config["server"], "tag": config["tag"], "oauth-client-id": config["client_id"],
+            "oauth-client-secret": config["client_secret"], "no-ssl-check": "0", "debug": "0",
+            "no-httpd": "1", "delaytime": "10"}
+
+
+def obtain_config(portal, notify, cancelled, on_code=None, machine=None):
+    machine = machine or socket.gethostname()
     address = urlsplit(portal)
     if address.scheme != "https":
         raise ValueError("O endereço do GLPI precisa usar HTTPS.")
@@ -71,7 +85,7 @@ def obtain_config(portal, notify, cancelled, on_code=None):
     try:
         for attempt in range(1, CREATE_ATTEMPTS + 1):
             try:
-                _, pending = post("/api/requests", {"machine": socket.gethostname()})
+                _, pending = post("/api/requests", {"machine": machine})
                 break
             except HTTPError as exc:
                 if exc.code != 429:
@@ -86,9 +100,9 @@ def obtain_config(portal, notify, cancelled, on_code=None):
                     raise ValueError("Autorização encerrada.") from None
         claiming = True
         if on_code:
-            on_code(pending['code'], portal, socket.gethostname())
+            on_code(pending['code'], portal, machine)
         else:
-            notify(f"Abra {portal} no seu dispositivo. Informe {pending['code']} e confira o nome {socket.gethostname()}.")
+            notify(f"Abra {portal} no seu dispositivo. Informe {pending['code']} e confira o nome {machine}.")
         seconds = min(3600, int(pending["expires_in"]))
         notify(f"Aprove a solicitação no GLPI em até {seconds // 60} minutos.")
         deadline = time.monotonic() + seconds
@@ -121,13 +135,14 @@ def obtain_config(portal, notify, cancelled, on_code=None):
         if claiming and exc.code in (403, 410):
             raise ValueError("Solicitação expirada, consumida ou sem permissão. Inicie novamente.") from None
         raise ValueError(f"O GLPI respondeu HTTP {exc.code}. Confira a configuração com a equipe.") from None
-    except (URLError, OSError) as exc:
+    except (URLError, OSError, ssl.CertificateError) as exc:
         reason = getattr(exc, "reason", exc)
-        if isinstance(reason, ssl.SSLCertVerificationError):
-            detail = "O Windows não conseguiu validar o certificado TLS."
+        # No Python 3.6 (RHEL 8), a falha de validação é um SSLError comum, e CertificateError não é OSError.
+        if isinstance(reason, ssl.CertificateError) or getattr(reason, "reason", None) == "CERTIFICATE_VERIFY_FAILED":
+            detail = "Não foi possível validar o certificado TLS."
         elif isinstance(reason, socket.gaierror):
             detail = "Não foi possível resolver o nome do servidor. Confira o DNS e a VPN."
-        elif isinstance(reason, TimeoutError):
+        elif isinstance(reason, (TimeoutError, socket.timeout)):
             detail = "O tempo de espera pela resposta terminou."
         elif isinstance(reason, ConnectionRefusedError):
             detail = "O servidor recusou a conexão."

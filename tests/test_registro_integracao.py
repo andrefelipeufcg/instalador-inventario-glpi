@@ -6,10 +6,10 @@
 import os
 import unittest
 import uuid
-import winreg
 from unittest.mock import patch
 
 if os.name == "nt":
+    import winreg
     import glpi_installer as installer
     import win32security
 

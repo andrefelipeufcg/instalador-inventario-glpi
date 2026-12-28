@@ -1,6 +1,8 @@
 # Instalador de inventário GLPI da UFCG
 
-Instalador Windows x64 do GLPI Agent com aprovação no GLPI. Cada instalação é autorizada por um técnico no plugin **Instalador do inventário** ([instalador-inventario-plugin](https://github.com/andrefelipeufcg/instalador-inventario-plugin)), que define o bloco ou setor do computador. Depois da aprovação, o instalador instala ou reconfigura o agente, envia o primeiro inventário e deixa o serviço em execução.
+Instalador do GLPI Agent para Windows x64 e Linux, com aprovação no GLPI. Cada instalação é autorizada por um técnico no plugin **Instalador do inventário** ([instalador-inventario-plugin](https://github.com/andrefelipeufcg/instalador-inventario-plugin)), que define o bloco ou setor do computador. Depois da aprovação, o instalador instala ou reconfigura o agente, envia o primeiro inventário e deixa o serviço em execução.
+
+As seções abaixo tratam do Windows, salvo indicação. No Linux, o fluxo e a aprovação são os mesmos; as diferenças estão em [Instalar no Linux](#instalar-no-linux).
 
 ## Como funciona
 
@@ -49,6 +51,36 @@ Roteiros prontos:
 
 Quando o GLPI recusa temporariamente novas solicitações (por exemplo, por limite de solicitações da mesma rede), o instalador aguarda e tenta de novo até três vezes. Enquanto aguarda a aprovação, ele tolera erros temporários do servidor por até 5 minutos.
 
+## Instalar no Linux
+
+Um único pacote, usado no terminal, atende servidores e desktops:
+
+- **Sistemas:** Debian 11+, Ubuntu 20.04+ e RHEL, Rocky, AlmaLinux ou Oracle Linux 8+, com systemd e Python 3 (no RHEL 8 e derivados, o `platform-python` do sistema já basta). Em outros sistemas, o instalador avisa e sai antes de pedir autorização.
+- **Pacote:** `InstaladorGLPI-Linux-<tag>.tar.gz`, com o instalador oficial do GLPI Agent 1.21 e o endereço do GLPI do ambiente.
+
+```bash
+sudo mkdir -p /opt/InstaladorGLPI
+sudo tar -xzf InstaladorGLPI-Linux-<tag>.tar.gz -C /opt/InstaladorGLPI --no-same-owner
+sudo /opt/InstaladorGLPI/InstaladorGLPI-Linux-<tag>/instalador-glpi.sh
+```
+
+O terminal mostra o código e o link de aprovação, que pode ser aberto em qualquer dispositivo. A configuração fica em `/etc/glpi-agent/conf.d/99-instalador-ufcg.cfg`, que só o root lê; o `agent.cfg` e os outros arquivos não são alterados. Se algo falhar antes de o serviço ficar ativo, a configuração anterior e o estado do serviço são restaurados.
+
+| Opção | Uso |
+| --- | --- |
+| `--silent` | Não faz perguntas. |
+| `--log-file <arquivo>` | Grava as mensagens também em um arquivo novo, que só o root lê. |
+| `--permitir-repositorios` | Em RHEL e derivados, permite ativar os repositórios EPEL e CRB/PowerTools, usados pelo instalador oficial. Sem a opção, o modo interativo pergunta e o modo `--silent` para antes da autorização. |
+| `--aplicar-configuracao` | Reaplica as permissões e confere a configuração, sem contatar o GLPI. |
+
+O [roteiro do Linux](ROTEIRO-INSTALACAO-LINUX.md) cobre os scripts silenciosos, SSH, Ansible e solução de problemas.
+
+## GLPI Agent Monitor
+
+O instalador do Windows não instala o GLPI Agent Monitor, o ícone do agente na bandeja. O Monitor roda com a conta do usuário, que não pode ler a configuração protegida do agente, e mostraria "Erro ao carregar as configurações do GLPI Agent" (0x00000002) a cada logon. Ele também depende do servidor HTTP local do agente, que o instalador mantém desligado.
+
+Em computadores instalados por versões anteriores, que incluíam o Monitor, execute o instalador de novo ou o modo `--aplicar-configuracao`. Os dois encerram o Monitor, removem o executável, o atalho e a inicialização automática e gravam `AgentMonitor=0`, a opção que o MSI relê ao atualizar o agente. Se um **reparo** do MSI trouxer o Monitor de volta, execute `--aplicar-configuracao` novamente.
+
 ## Atualizar o GLPI Agent
 
 Ao atualizar o GLPI Agent pelo MSI, execute na mesma rotina, como administrador:
@@ -67,17 +99,21 @@ Esse modo não contata o GLPI e mantém a configuração do agente.
 
 ## Códigos de saída
 
+Os códigos são os mesmos no Windows e no Linux, exceto os indicados.
+
 | Código | Significado |
 | --- | --- |
 | `0` | Instalação, reconfiguração ou aplicação da configuração concluída. Confira o inventário no GLPI. |
 | `1` | Parâmetros inválidos na linha de comando. |
-| `2` | O instalador não foi executado como administrador. |
-| `3` | Falha na preparação ou na autorização: pacote incompleto, conexão com o GLPI ou solicitação expirada. |
+| `2` | O instalador não foi executado como administrador ou root. |
+| `3` | Falha na preparação ou na autorização: pacote incompleto, conexão com o GLPI ou solicitação expirada. No Linux, também sistema não suportado, repositórios não autorizados ou outra execução em andamento. |
 | `4` | Falha ao instalar ou configurar o agente. Consulte a última etapa do log. |
 | `5` | Não foi possível criar o arquivo de log. |
-| `6` | O pacote não está em uma pasta que só administradores possam alterar. |
-| `7` | Com `--aplicar-configuracao`: o GLPI Agent x64 não está instalado. |
+| `6` | O pacote não está em uma pasta que só administradores, ou o root, possam alterar. |
+| `7` | Com `--aplicar-configuracao`: o GLPI Agent não está instalado. |
 | `8` | Com `--aplicar-configuracao`: a configuração não foi confirmada. O comando pode ser repetido. |
+| `9` | Só no Linux: agente configurado e serviço ativo, mas o inventário imediato não foi confirmado. O serviço tentará novamente. |
+| `130` | Só no Linux: execução interrompida (Ctrl+C ou encerramento). |
 
 ## Conferir o resultado
 
@@ -87,21 +123,21 @@ Esse modo não contata o GLPI e mantém a configuração do agente.
 
 ## Gerar uma release
 
-O workflow [`release.yml`](.github/workflows/release.yml) roda os testes, baixa o MSI oficial do GLPI Agent 1.21 x64, confere o SHA-256 fixado em [`build.ps1`](build.ps1), gera o executável com PyInstaller e publica o ZIP com o script silencioso do ambiente.
+O workflow [`release.yml`](.github/workflows/release.yml) roda os testes no Windows e no Linux, baixa os instaladores oficiais do GLPI Agent 1.21, confere o SHA-256 fixado em [`build.ps1`](build.ps1) e em [`build-linux.sh`](build-linux.sh), gera os dois pacotes e os publica na mesma release, com os scripts silenciosos do ambiente.
 
 1. Em **Settings > Secrets and variables > Actions > Variables**, defina `PROVISIONING_URL_PROD` e `PROVISIONING_URL_HOM` com a URL HTTPS do plugin em cada ambiente, terminando em `/plugins/instaladorinventarioplugin`.
 2. Envie uma tag:
 
 | Tag | Variável | Publicação |
 | --- | --- | --- |
-| `vX.Y.Z` | `PROVISIONING_URL_PROD` | Release estável, marcada como **Latest**, com `instalar-silencioso-producao.ps1` |
-| `vX.Y.Z-hom` | `PROVISIONING_URL_HOM` | Pré-release, com `instalar-silencioso-homologacao.ps1` |
+| `vX.Y.Z` | `PROVISIONING_URL_PROD` | Release estável, marcada como **Latest**, com `instalar-silencioso-producao.ps1` e `instalar-silencioso-linux-producao.sh` |
+| `vX.Y.Z-hom` | `PROVISIONING_URL_HOM` | Pré-release, com `instalar-silencioso-homologacao.ps1` e `instalar-silencioso-linux-homologacao.sh` |
 
-A tag entra no nome do ZIP (`InstaladorGLPI-Windows-x64-<tag>.zip`) e do executável (`InstaladorGLPI<tag>.exe`). Também aparece no título da janela e em **Propriedades > Detalhes** do executável: **Versão do produto** mostra a tag; **Versão do arquivo** só aceita números (`1.0.0.0` na `v1.0.0`).
+A tag entra no nome dos pacotes (`InstaladorGLPI-Windows-x64-<tag>.zip` e `InstaladorGLPI-Linux-<tag>.tar.gz`) e do executável (`InstaladorGLPI<tag>.exe`). No Windows, também aparece no título da janela e em **Propriedades > Detalhes** do executável: **Versão do produto** mostra a tag; **Versão do arquivo** só aceita números (`1.0.0.0` na `v1.0.0`).
 
-**Actions > Instalador Windows > Run workflow** gera um pacote de homologação como artefato, sem publicar release, com `hom-` e o início do commit no lugar da tag. O endereço do GLPI fica gravado no executável: mudar a variável não altera pacotes já publicados.
+**Actions > Instalador > Run workflow** gera os pacotes de homologação como artefatos, sem publicar release, com `hom-` e o início do commit no lugar da tag. O endereço do GLPI fica gravado em cada pacote: mudar a variável não altera pacotes já publicados.
 
-Para usar outra versão do GLPI Agent, atualize a versão e o SHA-256 oficial em `build.ps1`, homologue e gere uma nova release. As Actions do workflow são fixadas por SHA de commit, com a versão em comentário. O executável gerado ainda não tem assinatura institucional.
+Para usar outra versão do GLPI Agent, atualize a versão e o SHA-256 oficial em `build.ps1` e `build-linux.sh`, homologue e gere uma nova release. As Actions do workflow são fixadas por SHA de commit, com a versão em comentário. O executável gerado ainda não tem assinatura institucional.
 
 **Build local** (PowerShell, Python 3.13 x64):
 
@@ -114,7 +150,14 @@ $env:INSTALADOR_VERSAO = 'vX.Y.Z-hom'
 Compress-Archive dist\InstaladorGLPI\* "InstaladorGLPI-Windows-x64-$env:INSTALADOR_VERSAO.zip" -Force
 ```
 
+**Build local do Linux** (bash, com `curl` e `tar`):
+
+```bash
+INSTALADOR_VERSAO=vX.Y.Z-hom PROVISIONING_URL=https://SEU-GLPI/plugins/instaladorinventarioplugin bash build-linux.sh
+```
+
 ## Desenvolvimento
 
-- Testes: instale `requirements-windows.txt` na venv e execute `python -m unittest discover -s tests -v`.
+- Testes: execute `python -m unittest discover -s tests -v` no Windows (com `requirements-windows.txt` na venv) e no Linux (Python 3.11 ou mais novo, sem dependências). Cada sistema pula os testes do outro.
+- O código do Linux precisa continuar compatível com o Python 3.6, usado pelo RHEL 8.
 - `.\build.ps1 -Portal <url> -PrepareOnly` prepara o MSI e as configurações sem gerar o executável, para rodar `python main.py` a partir do código.
