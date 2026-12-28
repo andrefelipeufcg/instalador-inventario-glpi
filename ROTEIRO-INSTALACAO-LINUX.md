@@ -137,7 +137,7 @@ Os [códigos de saída](README.md#códigos-de-saída) estão no README.
 | Código `4` ou `8`, valores diferentes dos esperados | Outro arquivo em `/etc/glpi-agent` sobrepõe os parâmetros citados. Procure com `sudo grep -rn '<parâmetro>' /etc/glpi-agent`. |
 | Aviso de opções do serviço | O serviço define `OPTIONS`, que vale mais que os arquivos. Confira com `systemctl cat glpi-agent`. |
 | Código `6` | Extraia o pacote como root em `/opt/InstaladorGLPI`. |
-| Código `9` | O serviço está ativo, mas o inventário imediato falhou. Consulte `journalctl -u glpi-agent` e o GLPI. |
+| Código `9` | O serviço está ativo, mas o inventário imediato falhou. Para ver o motivo: `sudo glpi-agent --force --full --logger=stderr 2>&1 \| grep -E 'error\|warning'`. Se for `403 Forbidden`, confira se o inventário está habilitado no GLPI e se o servidor web restringe `/front/inventory.php` ou `/api.php/token` por IP. Corrigida a causa, não é preciso nova aprovação: execute `sudo glpi-agent --force --full`. |
 
 ### Instalar no próprio servidor do GLPI
 
@@ -182,7 +182,16 @@ Em `glpi-local.conf`, deixe só o bloco da porta 443 e altere três linhas:
     SSLCertificateKeyFile /etc/ssl/private/glpi-local.key
 ```
 
-Remova também `SSLCertificateChainFile`, se existir. Depois ative e confira. O último comando deve mostrar um código como `200` ou `302`, sem erro de certificado:
+Remova também `SSLCertificateChainFile`, se existir. Se o site restringe por IP o `/front/inventory.php` ou o `/api.php/token`, inclua o próprio servidor nos dois blocos, só em `glpi-local.conf`. Sem isso, o Apache responde 403 e o instalador termina com código `9`:
+
+```apache
+<Location "/front/inventory.php">
+    Require ip 127.0.0.1
+    # mantenha as linhas Require ip que já existem
+</Location>
+```
+
+Depois ative e confira. O último comando deve mostrar um código como `200` ou `302`, sem erro de certificado:
 
 ```bash
 a2ensite glpi-local
