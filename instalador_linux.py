@@ -1,0 +1,501 @@
+"""Instalador do GLPI Agent para Linux. Compatível com o Python 3.6 do RHEL 8 e só com a biblioteca padrão."""
+import argparse
+import contextlib
+import hashlib
+import os
+import re
+import shutil
+import signal
+import socket
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+from tempfile import TemporaryDirectory, TemporaryFile, mkstemp
+
+try:
+    import fcntl
+except ImportError:  # Windows: o módulo não é usado, mas precisa continuar importável.
+    fcntl = None
+
+from pairing import agent_settings, obtain_config
+
+DONO = (0, 0)
+PASTA = Path(__file__).resolve().parent
+CONF = Path("/etc/glpi-agent/conf.d/99-instalador-ufcg.cfg")
+ESTADO = Path("/var/lib/glpi-agent")
+TRAVA = Path("/run/instalador-glpi.lock")
+TEMPORARIOS = Path("/var/lib")
+OS_RELEASE = Path("/etc/os-release")
+SYSTEMD = Path("/run/systemd/system")
+AGENTE = "/usr/bin/glpi-agent"
+VERSOES = {"debian": 11, "ubuntu": 20, "rhel": 8, "rocky": 8, "almalinux": 8, "ol": 8}
+INCOMPATIVEIS = (
+    ("Snap", ("/snap/glpi-agent", "/var/lib/snapd/snap/glpi-agent")),
+    ("AppImage", ("/var/lib/glpi-agent/.INSTALLPATH",)),
+    ("cron", ("/etc/cron.hourly/glpi-agent", "/etc/cron.daily/glpi-agent")),
+)
+ESPERA_SERVICO = 3
+LIMITE_PACOTES = 1800
+LIMITE_INVENTARIO = 300
+INTERVALO_INVENTARIO = 15
+SINAIS = tuple(getattr(signal, nome) for nome in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, nome))
+AMBIENTE = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root", "LC_ALL": "C", "DEBIAN_FRONTEND": "noninteractive"}
+PROXY = ("http_proxy", "https_proxy", "no_proxy", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY")
+# Lê os valores efetivos com o código do próprio agente; só os nomes dos parâmetros vão para a linha de comando.
+LEITOR = """use lib "/usr/share/glpi-agent/lib"; use GLPI::Agent::Config; my $c = GLPI::Agent::Config->new(options => {});
+for (@ARGV) { my $v = $c->{$_}; print "$_=", ref $v ? join(",", @$v) : $v // "", "\\n" }"""
+
+
+class ConfiguracaoNaoConfirmada(ValueError):
+    pass
+
+
+def tratar_sinais(tratador):
+    """Troca o tratador e devolve os anteriores. Sinais já ignorados (nohup) continuam ignorados."""
+    return {sinal: signal.signal(sinal, tratador) for sinal in SINAIS if signal.getsignal(sinal) != signal.SIG_IGN}
+
+
+def ignorar_sinais():
+    # Uma função vazia, e não SIG_IGN, que seria herdado pelos processos iniciados durante a restauração.
+    tratar_sinais(lambda *_: None)
+
+
+def interromper(*_):
+    ignorar_sinais()
+    raise KeyboardInterrupt
+
+
+@contextlib.contextmanager
+def sinais_adiados():
+    """Interromper o gerenciador de pacotes no meio deixaria o sistema quebrado: o sinal espera o fim da etapa."""
+    recebidos = []
+    anteriores = tratar_sinais(lambda sinal, _: recebidos.append(sinal))
+    try:
+        yield
+    finally:
+        for sinal, tratador in anteriores.items():
+            signal.signal(sinal, tratador)
+    if recebidos:
+        interromper()
+
+
+def encerrar_grupo(processo):
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(processo.pid, signal.SIGKILL)
+    processo.wait()
+
+
+def executar(args, limite=120, pasta="/"):
+    ambiente = dict(AMBIENTE, **{nome: os.environ[nome] for nome in PROXY if nome in os.environ})
+    with subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          cwd=str(pasta), env=ambiente, start_new_session=True) as processo:
+        try:
+            saida = processo.communicate(timeout=limite)[0]
+        except subprocess.TimeoutExpired:
+            encerrar_grupo(processo)
+            raise ValueError(f"O comando {args[0]} passou do limite de {limite} segundos.") from None
+        except BaseException:
+            encerrar_grupo(processo)
+            raise
+        return processo.returncode, saida.decode("utf-8", "replace")
+
+
+def distribuicao(texto):
+    campos = {nome: valor.strip("\"'") for nome, valor in re.findall(r"^(\w+)=(.*)$", texto, re.M)}
+    nome, versao = campos.get("ID", ""), re.match(r"\d+", campos.get("VERSION_ID", ""))
+    if nome not in VERSOES or not versao or int(versao.group()) < VERSOES[nome]:
+        raise ValueError(f"Sistema não suportado: {campos.get('PRETTY_NAME') or nome or 'desconhecido'}. "
+                         "Use Debian 11+, Ubuntu 20.04+ ou RHEL, Rocky, AlmaLinux e Oracle Linux 8+.")
+    return nome, int(versao.group())
+
+
+def usa_apt(distro):
+    return distro in ("debian", "ubuntu")
+
+
+def pasta_protegida(pasta):
+    """Só o root pode alterar o pacote, os arquivos dele e o caminho até a raiz."""
+    for caminho in [pasta, *pasta.parents, *pasta.iterdir()]:
+        info = os.lstat(str(caminho))
+        if info.st_uid != DONO[0] or info.st_mode & 0o022:
+            return False
+    return True
+
+
+@contextlib.contextmanager
+def trava():
+    descritor = os.open(str(TRAVA), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        try:
+            fcntl.flock(descritor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError("Outra execução do instalador está em andamento.") from None
+        yield
+    finally:
+        os.close(descritor)
+
+
+def nome_do_computador():
+    nome = socket.gethostname().split(".")[0]  # O agente registra o nome curto no GLPI.
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", nome):
+        raise ValueError("O nome deste computador é inválido. Use letras sem acento, números e hífen.")
+    return nome
+
+
+def agente_instalado(distro):
+    if usa_apt(distro):
+        return executar(["dpkg-query", "-W", "-f", "${Status}", "glpi-agent"])[1].endswith(" ok installed")
+    return executar(["rpm", "-q", "glpi-agent"])[0] == 0
+
+
+def repositorios_ausentes(distro, versao):
+    """Repositórios que o instalador oficial ativaria neste sistema."""
+    if usa_apt(distro):
+        return []
+    if distro == "ol":
+        extra = f"ol{versao}_codeready_builder"
+    elif distro == "rhel":
+        extra = f"codeready-builder-for-rhel-{versao}-{os.uname().machine}-rpms"
+    else:
+        extra = "powertools" if versao == 8 else "crb"
+    ausentes = [] if extra in executar(["dnf", "-C", "-q", "repolist", "--enabled"])[1].split() else [extra]
+    if executar(["rpm", "-q", "--whatprovides", "epel-release"])[0]:
+        ausentes.append("EPEL")
+    return ausentes
+
+
+def autorizar_repositorios(ausentes, opcoes, notify):
+    if not ausentes or opcoes.permitir_repositorios:
+        return
+    notify(f"A instalação do agente precisa ativar estes repositórios de pacotes: {', '.join(ausentes)}.")
+    if not opcoes.silent:
+        notify("Digite S e Enter para permitir, ou só Enter para sair.")
+        with contextlib.suppress(EOFError):
+            if input().strip().lower() in ("s", "sim"):
+                return
+    raise ValueError("Repositórios não autorizados. Ative-os antes ou use a opção --permitir-repositorios.")
+
+
+def public_config():
+    try:
+        from release_settings import SETTINGS  # Gerado pelo build-linux.sh.
+    except ImportError:
+        raise ValueError("Pacote incompleto. Extraia novamente todo o pacote oficial.") from None
+    portal, nome, sha256 = SETTINGS
+    return portal, PASTA / nome, sha256
+
+
+def copia_conferida(origem, sha256, pasta):
+    copia = Path(pasta) / origem.name
+    shutil.copyfile(str(origem), str(copia))
+    if hashlib.sha256(copia.read_bytes()).hexdigest() != sha256:
+        raise ValueError("O instalador oficial do agente não confere com o hash esperado. Baixe o pacote novamente.")
+    return copia
+
+
+def conteudo(settings):
+    linhas = ["# Gerado pelo instalador de inventário da UFCG. Não edite: uma nova execução substitui este arquivo."]
+    for nome, valor in settings.items():
+        aspas = "'" if '"' in valor else '"'
+        if not valor.isprintable() or aspas in valor:
+            raise ValueError(f"O valor recebido para {nome} não pode ser gravado na configuração do agente.")
+        linhas.append(f"{nome} = {aspas}{valor}{aspas}")
+    return ("\n".join(linhas) + "\n").encode("utf-8")
+
+
+def gravar(dados):
+    # O mkstemp cria com 0600, e o agente só lê nomes terminados em .cfg.
+    descritor, temporario = mkstemp(prefix=".instalador-ufcg-", dir=str(CONF.parent))
+    try:
+        with os.fdopen(descritor, "wb") as arquivo:
+            os.fchown(arquivo.fileno(), *DONO)
+            arquivo.write(dados)
+            arquivo.flush()
+            os.fsync(arquivo.fileno())
+        os.replace(temporario, str(CONF))
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(temporario)
+        raise
+
+
+def conferir(settings):
+    info = os.lstat(str(CONF))
+    if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600 or (info.st_uid, info.st_gid) != DONO:
+        raise ConfiguracaoNaoConfirmada("As permissões do arquivo de configuração do agente não foram confirmadas.")
+    codigo, saida = executar(["perl", "-e", LEITOR, *settings])
+    if codigo:
+        raise ConfiguracaoNaoConfirmada("Não foi possível ler a configuração efetiva do agente.")
+    efetivos = dict(linha.split("=", 1) for linha in saida.split("\n") if "=" in linha)
+    divergentes = [nome for nome, valor in settings.items() if efetivos.get(nome) != valor]
+    if divergentes:
+        raise ConfiguracaoNaoConfirmada(f"O agente não está usando os valores esperados de: {', '.join(divergentes)}. "
+                                        "Confira os outros arquivos em /etc/glpi-agent.")
+
+
+def avisar_opcoes(nomes, notify):
+    """As opções do serviço (OPTIONS) valem mais que os arquivos de configuração, e não são alteradas aqui."""
+    texto = executar(["systemctl", "show", "-p", "Environment", "-p", "EnvironmentFiles", "-p", "ExecStart", "glpi-agent"])[1]
+    for caminho in re.findall(r"^EnvironmentFiles=(\S+)", texto, re.M):
+        with contextlib.suppress(OSError):
+            texto += "\n" + Path(caminho).read_text(encoding="utf-8", errors="replace")
+    usadas = set(re.findall(r"(?:^|[\s\"'=])--?([A-Za-z][\w-]*)", texto, re.M))
+    usadas |= {longa for curta, longa in (("s", "server"), ("t", "tag")) if curta in usadas}
+    sobrepostas = sorted(usadas & ({*nomes, "conf-file", "config"} - {"no-httpd"}))
+    if sobrepostas:
+        notify(f"Atenção: o serviço glpi-agent define opções que valem mais que esta configuração: {', '.join(sobrepostas)}. "
+               "Confira com systemctl cat glpi-agent.")
+
+
+def servico(acao):
+    if executar(["systemctl", acao, "glpi-agent"])[0]:
+        raise ValueError(f"O comando systemctl {acao} glpi-agent falhou.")
+
+
+def estado_servico():
+    return tuple(executar(["systemctl", consulta, "glpi-agent"])[0] == 0 for consulta in ("is-active", "is-enabled"))
+
+
+def instalar_pacotes(distro, copia, notify):
+    notify("Instalando o GLPI Agent. Esta etapa pode levar alguns minutos.")
+    if usa_apt(distro):
+        if executar(["apt-get", "update"], LIMITE_PACOTES)[0]:
+            notify("O apt-get update falhou. A instalação continua com as listas de pacotes atuais.")
+        # O agente só valida HTTPS com este pacote, que é apenas recomendado pelo .deb oficial.
+        preparo = ["apt-get", "-y", "-o", "DPkg::Lock::Timeout=300", "install", "libio-socket-ssl-perl"]
+    else:
+        # Módulos usados pelo instalador oficial e ausentes na instalação mínima.
+        preparo = ["dnf", "-y", "install", "perl-interpreter", "perl-constant", "perl-parent", "perl-IO", "dnf-plugins-core"]
+    for comando in (preparo, ["perl", str(copia), "--no-question", "--verbose"]):
+        codigo, saida = executar(comando, LIMITE_PACOTES, copia.parent)
+        if codigo:
+            for linha in re.sub(r"//[^/\s]*@", "//***@", saida).strip().splitlines()[-10:]:
+                notify(f"  {linha}")
+            raise ValueError(f"A instalação dos pacotes falhou (código {codigo}).")
+    if not agente_instalado(distro):
+        raise ValueError("O instalador oficial terminou, mas o pacote glpi-agent não foi encontrado.")
+
+
+def inventario_imediato(notify):
+    notify("Enviando o inventário ao GLPI.")
+    # Mesmo ambiente do serviço, sem o proxy de quem executa: o teste precisa valer para as próximas execuções.
+    with TemporaryFile(dir=str(TEMPORARIOS)) as saida, \
+            subprocess.Popen([AGENTE, "--force", "--full", "--logger=stderr"], stdin=subprocess.DEVNULL, stdout=saida,
+                             stderr=subprocess.STDOUT, cwd="/", env=AMBIENTE, start_new_session=True) as processo:
+        inicio = time.monotonic()
+        try:
+            while processo.poll() is None:
+                decorrido = time.monotonic() - inicio
+                if decorrido >= LIMITE_INVENTARIO:
+                    encerrar_grupo(processo)
+                    notify("Tempo limite do inventário atingido.")
+                    return False
+                try:
+                    processo.wait(min(INTERVALO_INVENTARIO, LIMITE_INVENTARIO - decorrido))
+                except subprocess.TimeoutExpired:
+                    notify(f"Aguardando o agente ({int(time.monotonic() - inicio)} segundos).")
+        except BaseException:
+            encerrar_grupo(processo)
+            raise
+        saida.seek(0)
+        texto = saida.read()
+    # O agente quase sempre termina com código 0; a saída pode ter dados sensíveis e não vai para o log.
+    return processo.returncode == 0 and b"[error]" not in texto and b"running task Inventory" in texto
+
+
+def restaurar(anterior, estado, notify):
+    ignorar_sinais()
+    restaurado = True
+    try:
+        if anterior is not None:
+            gravar(anterior)
+        elif CONF.exists():
+            CONF.unlink()
+    except OSError:
+        restaurado = False
+    try:
+        for acao in ("enable" if estado[1] else "disable", "restart" if estado[0] else "stop"):
+            executar(["systemctl", acao, "glpi-agent"])
+        restaurado = estado_servico() == estado and restaurado
+    except (OSError, ValueError):
+        restaurado = False
+    notify("A configuração anterior e o estado do serviço foram restaurados." if restaurado else
+           f"Não foi possível restaurar tudo. Confira {CONF} e o serviço glpi-agent.")
+
+
+def instalar(config, distro, copia, notify):
+    """Devolve se o inventário imediato foi confirmado."""
+    settings = agent_settings(config)
+    dados = conteudo(settings)
+    estado = estado_servico()
+    anterior = CONF.read_bytes() if CONF.exists() else None
+    try:
+        if agente_instalado(distro):
+            notify("GLPI Agent já instalado. A versão será mantida e só a configuração será atualizada.")
+        else:
+            with sinais_adiados():
+                instalar_pacotes(distro, copia, notify)
+        servico("stop")
+        notify("Gravando e conferindo a configuração do agente.")
+        gravar(dados)
+        conferir(settings)
+        avisar_opcoes(settings, notify)
+        confirmado = inventario_imediato(notify)
+        # Sem o estado anterior, o serviço envia um inventário completo ao novo destino.
+        for arquivo in ESTADO.glob("*/last_state.json"):
+            arquivo.unlink()
+        servico("enable")
+        servico("start")
+        time.sleep(ESPERA_SERVICO)
+        if estado_servico() != (True, True):
+            raise ValueError("O serviço glpi-agent não permaneceu ativo.")
+    except BaseException:
+        restaurar(anterior, estado, notify)
+        raise
+    return confirmado
+
+
+def aplicar_configuracao(notify):
+    """Reaplica as permissões e confere a configuração, sem contatar o GLPI nem alterar credenciais."""
+    if not agente_instalado(distribuicao(OS_RELEASE.read_text(encoding="utf-8"))[0]):
+        notify("Falha: o GLPI Agent não está instalado neste computador.")
+        return 7
+    try:
+        try:
+            descritor = os.open(str(CONF), os.O_RDONLY | os.O_NOFOLLOW)
+        except FileNotFoundError:
+            raise ConfiguracaoNaoConfirmada("A configuração deste instalador não existe.") from None
+        with os.fdopen(descritor, "rb") as arquivo:
+            os.fchown(descritor, *DONO)
+            os.fchmod(descritor, 0o600)
+            texto = arquivo.read().decode("utf-8", "replace")
+        valores = {nome: valor for nome, _, valor in re.findall(r"^([\w-]+) = ([\"'])(.*)\2$", texto, re.M)}
+        try:
+            settings = agent_settings({"server": valores.get("server"), "tag": valores.get("tag"),
+                                       "client_id": valores.get("oauth-client-id"),
+                                       "client_secret": valores.get("oauth-client-secret")})
+        except ValueError:
+            raise ConfiguracaoNaoConfirmada("A configuração deste instalador está incompleta ou foi alterada.") from None
+        conferir(settings)
+    except ConfiguracaoNaoConfirmada as erro:
+        notify(f"Falha: {erro} As credenciais foram mantidas. Execute o instalador completo; se repetir, solicite apoio à Infra.")
+        return 8
+    avisar_opcoes(settings, notify)
+    notify("Permissões reaplicadas e configuração do agente conferida.")
+    return 0
+
+
+def preparar(opcoes, pasta, notify):
+    """Tudo o que pode impedir a instalação é conferido antes de solicitar a autorização."""
+    distro, versao = distribuicao(OS_RELEASE.read_text(encoding="utf-8"))
+    if not SYSTEMD.is_dir():
+        raise ValueError("Este instalador requer um sistema iniciado com systemd.")
+    for nome, caminhos in INCOMPATIVEIS:
+        if any(os.path.lexists(caminho) for caminho in caminhos):
+            raise ValueError(f"Há uma instalação do GLPI Agent por {nome}. Remova-a antes de continuar.")
+    portal, oficial, sha256 = public_config()
+    copia = copia_conferida(oficial, sha256, pasta)
+    if not agente_instalado(distro):
+        autorizar_repositorios(repositorios_ausentes(distro, versao), opcoes, notify)
+    elif executar(["perl", "-MIO::Socket::SSL", "-e", "1"])[0]:
+        raise ValueError("O agente instalado não tem suporte a HTTPS. Instale o pacote "
+                         f"{'libio-socket-ssl-perl' if usa_apt(distro) else 'perl-IO-Socket-SSL'} e execute novamente.")
+    return portal, distro, copia
+
+
+def executar_instalador(opcoes, notify):
+    if not pasta_protegida(PASTA):
+        notify("Falha: extraia o pacote como root em /opt/InstaladorGLPI, com escrita permitida só ao root, e execute novamente.")
+        return 6
+    codigo = 4 if opcoes.aplicar_configuracao else 3
+
+    def show_code(code, portal, machine):
+        if not isinstance(code, str) or re.fullmatch(r"[A-Z0-9]{5}-[A-Z0-9]{5}", code) is None:
+            raise ValueError("Código de aprovação inválido.")
+        notify(f"Computador: {machine}")
+        notify(f"Código de aprovação: {code}")
+        notify(f"Abra em qualquer dispositivo e confira o código e o computador: {portal}/aprove?codigo={code}")
+
+    tratar_sinais(interromper)
+    try:
+        with trava():
+            if opcoes.aplicar_configuracao:
+                return aplicar_configuracao(notify)
+            with TemporaryDirectory(prefix="instalador-glpi-", dir=str(TEMPORARIOS)) as pasta:
+                portal, distro, copia = preparar(opcoes, pasta, notify)
+                maquina = nome_do_computador()
+                notify("Solicitando autorização ao GLPI.")
+                config = obtain_config(portal, notify, lambda: False, show_code, maquina)
+                codigo = 4
+                notify("Autorização recebida.")
+                confirmado = instalar(config, distro, copia, notify)
+    except KeyboardInterrupt:
+        notify("Execução interrompida.")
+        return 130
+    except (OSError, ValueError) as erro:
+        notify(f"Falha: {erro}")
+        return codigo
+    except Exception as erro:  # Só o tipo: a mensagem pode ter dados recebidos do GLPI.
+        notify(f"Falha inesperada ({type(erro).__name__}).")
+        return codigo
+    if not confirmado:
+        notify("Agente configurado e serviço ativo, mas o inventário imediato não foi confirmado. "
+               "Confira a rede e o GLPI; o serviço tentará novamente. Detalhes: journalctl -u glpi-agent.")
+        return 9
+    notify("Instalação ou reconfiguração concluída. Confirme no GLPI se o inventário foi recebido.")
+    return 0
+
+
+def abrir_saida():
+    # No Python 3.6 com LC_ALL=C, a saída padrão não aceita acentos.
+    return open(1, "w", buffering=1, encoding="utf-8", errors="replace", closefd=False)
+
+
+def main(args):
+    with contextlib.redirect_stdout(abrir_saida()):
+        parser = argparse.ArgumentParser(prog="instalador-glpi.sh", allow_abbrev=False,
+                                         description="Instala ou reconfigura o GLPI Agent com autorização do GLPI.")
+        modo = parser.add_mutually_exclusive_group()
+        modo.add_argument("--silent", action="store_true", help="não faz perguntas")
+        modo.add_argument("--aplicar-configuracao", action="store_true",
+                          help="reaplica as permissões e confere a configuração, sem contatar o GLPI")
+        parser.add_argument("--permitir-repositorios", action="store_true",
+                            help="permite ativar EPEL e CRB/PowerTools quando forem necessários")
+        parser.add_argument("--log-file", metavar="ARQUIVO", help="grava também em um arquivo novo")
+        try:
+            opcoes = parser.parse_args(args)
+        except SystemExit as encerramento:
+            return 1 if encerramento.code else 0
+        if os.geteuid() != 0:
+            print("Falha: execute como root, por exemplo com sudo.")
+            return 2
+        registro = None
+        if opcoes.log_file:
+            try:
+                descritor = os.open(opcoes.log_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            except OSError:
+                print("Falha: não foi possível criar o log. Informe um arquivo que ainda não exista, em uma pasta existente.")
+                return 5
+            registro = os.fdopen(descritor, "w", encoding="utf-8", errors="replace")
+
+        def notify(texto):
+            # Terminal fechado ou disco cheio não podem interromper a restauração.
+            with contextlib.suppress(OSError):
+                print(texto, flush=True)
+            if registro:
+                with contextlib.suppress(OSError):
+                    registro.write(time.strftime("[%Y-%m-%d %H:%M:%S] ") + texto + "\n")
+                    registro.flush()
+
+        codigo = executar_instalador(opcoes, notify)
+        notify(f"Instalador encerrado (código {codigo}).")
+        if registro:
+            with contextlib.suppress(OSError):
+                registro.close()
+        return codigo
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
