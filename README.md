@@ -106,7 +106,7 @@ Os códigos são os mesmos no Windows e no Linux, exceto os indicados.
 | `0` | Instalação, reconfiguração ou aplicação da configuração concluída. Confira o inventário no GLPI. |
 | `1` | Parâmetros inválidos na linha de comando. |
 | `2` | O instalador não foi executado como administrador ou root. |
-| `3` | Falha na preparação ou na autorização: pacote incompleto, conexão com o GLPI ou solicitação expirada. No Linux, também sistema não suportado, repositórios não autorizados ou outra execução em andamento. |
+| `3` | Falha na preparação ou na autorização: pacote incompleto, conexão com o GLPI ou solicitação expirada. No Linux, também sistema não suportado, repositórios não autorizados, `apt` em uso por outro programa ou outra execução em andamento. |
 | `4` | Falha ao instalar ou configurar o agente. Consulte a última etapa do log. |
 | `5` | Não foi possível criar o arquivo de log. |
 | `6` | O pacote não está em uma pasta que só administradores, ou o root, possam alterar. |

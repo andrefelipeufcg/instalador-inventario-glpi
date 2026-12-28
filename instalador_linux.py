@@ -26,6 +26,7 @@ PASTA = Path(__file__).resolve().parent
 CONF = Path("/etc/glpi-agent/conf.d/99-instalador-ufcg.cfg")
 ESTADO = Path("/var/lib/glpi-agent")
 TRAVA = Path("/run/instalador-glpi.lock")
+TRAVA_APT = Path("/var/lib/dpkg/lock-frontend")
 TEMPORARIOS = Path("/var/lib")
 OS_RELEASE = Path("/etc/os-release")
 SYSTEMD = Path("/run/systemd/system")
@@ -37,9 +38,10 @@ INCOMPATIVEIS = (
     ("cron", ("/etc/cron.hourly/glpi-agent", "/etc/cron.daily/glpi-agent")),
 )
 ESPERA_SERVICO = 3
+LIMITE_APT = 300
 LIMITE_PACOTES = 1800
 LIMITE_INVENTARIO = 300
-INTERVALO_INVENTARIO = 15
+INTERVALO_AVISO = 15
 SINAIS = tuple(getattr(signal, nome) for nome in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, nome))
 AMBIENTE = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root", "LC_ALL": "C", "DEBIAN_FRONTEND": "noninteractive"}
 PROXY = ("http_proxy", "https_proxy", "no_proxy", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY")
@@ -87,15 +89,23 @@ def encerrar_grupo(processo):
     processo.wait()
 
 
-def executar(args, limite=120, pasta="/"):
+def executar(args, limite=120, pasta="/", avisar=None):
+    """A cada INTERVALO_AVISO, chama avisar com os segundos decorridos."""
     ambiente = dict(AMBIENTE, **{nome: os.environ[nome] for nome in PROXY if nome in os.environ})
     with subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           cwd=str(pasta), env=ambiente, start_new_session=True) as processo:
+        inicio, saida = time.monotonic(), None
         try:
-            saida = processo.communicate(timeout=limite)[0]
-        except subprocess.TimeoutExpired:
-            encerrar_grupo(processo)
-            raise ValueError(f"O comando {args[0]} passou do limite de {limite} segundos.") from None
+            while saida is None:
+                decorrido = time.monotonic() - inicio
+                if decorrido >= limite:
+                    raise ValueError(f"O comando {args[0]} passou do limite de {limite} segundos.")
+                try:
+                    saida = processo.communicate(timeout=min(INTERVALO_AVISO, limite - decorrido))[0]
+                except subprocess.TimeoutExpired:
+                    segundos = int(time.monotonic() - inicio)
+                    if avisar and segundos < limite:
+                        avisar(segundos)
         except BaseException:
             encerrar_grupo(processo)
             raise
@@ -176,6 +186,26 @@ def autorizar_repositorios(ausentes, opcoes, notify):
             if input().strip().lower() in ("s", "sim"):
                 return
     raise ValueError("Repositórios não autorizados. Ative-os antes ou use a opção --permitir-repositorios.")
+
+
+def aguardar_apt(notify):
+    """Só confere: a trava é liberada em seguida, e o próprio apt volta a pedi-la na instalação."""
+    descritor = os.open(str(TRAVA_APT), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o640)
+    inicio = time.monotonic()
+    try:
+        while True:
+            try:
+                fcntl.lockf(descritor, fcntl.LOCK_EX | fcntl.LOCK_NB)  # O apt usa lockf; o flock não enxerga essa trava.
+                return
+            except BlockingIOError:
+                segundos = int(time.monotonic() - inicio)
+            if segundos >= LIMITE_APT:
+                raise ValueError("O apt continua em uso por outro programa. Confira se há uma atualização em andamento "
+                                 "ou parada em uma pergunta e execute o instalador novamente.")
+            notify(f"Aguardando outro programa liberar o apt: {segundos} de {LIMITE_APT} segundos.")
+            time.sleep(INTERVALO_AVISO)
+    finally:
+        os.close(descritor)
 
 
 def public_config():
@@ -259,17 +289,23 @@ def estado_servico():
 
 
 def instalar_pacotes(distro, copia, notify):
-    notify("Instalando o GLPI Agent. Esta etapa pode levar alguns minutos.")
+    def etapa(inicio, espera, comando):
+        notify(f"{inicio} (até {LIMITE_PACOTES} segundos).")
+        return executar(comando, LIMITE_PACOTES, copia.parent,
+                        lambda segundos: notify(f"Aguardando {espera}: {segundos} de {LIMITE_PACOTES} segundos."))
+
     if usa_apt(distro):
-        if executar(["apt-get", "update"], LIMITE_PACOTES)[0]:
+        if etapa("Atualizando as listas de pacotes", "a atualização das listas de pacotes", ["apt-get", "update"])[0]:
             notify("O apt-get update falhou. A instalação continua com as listas de pacotes atuais.")
         # O agente só valida HTTPS com este pacote, que é apenas recomendado pelo .deb oficial.
         preparo = ["apt-get", "-y", "-o", "DPkg::Lock::Timeout=300", "install", "libio-socket-ssl-perl"]
     else:
         # Módulos usados pelo instalador oficial e ausentes na instalação mínima.
         preparo = ["dnf", "-y", "install", "perl-interpreter", "perl-constant", "perl-parent", "perl-IO", "dnf-plugins-core"]
-    for comando in (preparo, ["perl", str(copia), "--no-question", "--verbose"]):
-        codigo, saida = executar(comando, LIMITE_PACOTES, copia.parent)
+    for inicio, espera, comando in (
+            ("Instalando os pacotes necessários", "a instalação dos pacotes necessários", preparo),
+            ("Instalando o GLPI Agent", "a instalação do GLPI Agent", ["perl", str(copia), "--no-question", "--verbose"])):
+        codigo, saida = etapa(inicio, espera, comando)
         if codigo:
             for linha in re.sub(r"//[^/\s]*@", "//***@", saida).strip().splitlines()[-10:]:
                 notify(f"  {linha}")
@@ -279,7 +315,8 @@ def instalar_pacotes(distro, copia, notify):
 
 
 def inventario_imediato(notify):
-    notify("Enviando o inventário ao GLPI.")
+    notify(f"Agente instalado e configurado. Enviando o primeiro inventário para o computador aparecer "
+           f"no GLPI agora (até {LIMITE_INVENTARIO} segundos; depois disso, o serviço envia no próximo ciclo).")
     # Mesmo ambiente do serviço, sem o proxy de quem executa: o teste precisa valer para as próximas execuções.
     with TemporaryFile(dir=str(TEMPORARIOS)) as saida, \
             subprocess.Popen([AGENTE, "--force", "--full", "--logger=stderr"], stdin=subprocess.DEVNULL, stdout=saida,
@@ -290,19 +327,25 @@ def inventario_imediato(notify):
                 decorrido = time.monotonic() - inicio
                 if decorrido >= LIMITE_INVENTARIO:
                     encerrar_grupo(processo)
-                    notify("Tempo limite do inventário atingido.")
+                    notify("Tempo limite do inventário imediato atingido. O agente já está instalado; "
+                           "o serviço enviará o inventário no próximo ciclo.")
                     return False
                 try:
-                    processo.wait(min(INTERVALO_INVENTARIO, LIMITE_INVENTARIO - decorrido))
+                    processo.wait(min(INTERVALO_AVISO, LIMITE_INVENTARIO - decorrido))
                 except subprocess.TimeoutExpired:
-                    notify(f"Aguardando o agente ({int(time.monotonic() - inicio)} segundos).")
+                    segundos = int(time.monotonic() - inicio)
+                    if segundos < LIMITE_INVENTARIO:
+                        notify(f"Aguardando o agente enviar o primeiro inventário: {segundos} de {LIMITE_INVENTARIO} segundos.")
         except BaseException:
             encerrar_grupo(processo)
             raise
         saida.seek(0)
         texto = saida.read()
     # O agente quase sempre termina com código 0; a saída pode ter dados sensíveis e não vai para o log.
-    return processo.returncode == 0 and b"[error]" not in texto and b"running task Inventory" in texto
+    confirmado = processo.returncode == 0 and b"[error]" not in texto and b"running task Inventory" in texto
+    if confirmado:
+        notify("Inventário imediato concluído. Confirme no GLPI se o computador apareceu.")
+    return confirmado
 
 
 def restaurar(anterior, estado, notify):
@@ -346,6 +389,7 @@ def instalar(config, distro, copia, notify):
         # Sem o estado anterior, o serviço envia um inventário completo ao novo destino.
         for arquivo in ESTADO.glob("*/last_state.json"):
             arquivo.unlink()
+        notify("Iniciando o serviço para manter os inventários agendados.")
         servico("enable")
         servico("start")
         time.sleep(ESPERA_SERVICO)
@@ -399,6 +443,8 @@ def preparar(opcoes, pasta, notify):
     copia = copia_conferida(oficial, sha256, pasta)
     if not agente_instalado(distro):
         autorizar_repositorios(repositorios_ausentes(distro, versao), opcoes, notify)
+        if usa_apt(distro):
+            aguardar_apt(notify)
     elif executar(["perl", "-MIO::Socket::SSL", "-e", "1"])[0]:
         raise ValueError("O agente instalado não tem suporte a HTTPS. Instale o pacote "
                          f"{'libio-socket-ssl-perl' if usa_apt(distro) else 'perl-IO-Socket-SSL'} e execute novamente.")

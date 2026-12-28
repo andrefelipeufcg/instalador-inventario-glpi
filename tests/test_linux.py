@@ -35,8 +35,10 @@ class Sistema:
         self.epel = False
         self.sobreposto = {}
 
-    def __call__(self, args, limite=60, pasta="/"):
+    def __call__(self, args, limite=60, pasta="/", avisar=None):
         self.chamadas.append(list(args))
+        if avisar:
+            avisar(15)
         self.pastas.append(str(pasta))
         comando = " ".join(args)
         for trecho, resposta in self.falhas.items():
@@ -97,7 +99,7 @@ class LinuxTestCase(unittest.TestCase):
         self.estado = self.pasta / "var" / "https..__glpi.example.test" / "last_state.json"
         for nome, valor in {
             "DONO": (os.getuid(), os.getgid()), "PASTA": self.pacote, "CONF": self.pasta / "conf.d" / "99-instalador-ufcg.cfg",
-            "ESTADO": self.pasta / "var", "TRAVA": self.pasta / "trava", "TEMPORARIOS": self.pasta,
+            "ESTADO": self.pasta / "var", "TRAVA": self.pasta / "trava", "TRAVA_APT": self.pasta / "lock-frontend", "TEMPORARIOS": self.pasta,
             "OS_RELEASE": self.pasta / "os-release", "SYSTEMD": self.pasta, "AGENTE": str(self.agente),
             "INCOMPATIVEIS": (("Snap", (str(self.pasta / "snap"),)),), "ESPERA_SERVICO": 0, "executar": self.sistema,
         }.items():
@@ -180,6 +182,35 @@ class PreRequisitosTests(LinuxTestCase):
         self.sistema.falhas["IO::Socket::SSL"] = (2, "")
         self.assert_sem_contato(3, "--silent")
         self.assertIn("libio-socket-ssl-perl", self.saida)
+
+    def ocupar_apt(self):
+        """As travas do fcntl são por processo: só outro processo consegue disputar com o instalador."""
+        processo = subprocess.Popen([sys.executable, "-c", "import fcntl, sys; arquivo = open(sys.argv[1], 'w'); "
+                                     "fcntl.lockf(arquivo, fcntl.LOCK_EX); print('ok', flush=True); sys.stdin.read()",
+                                     str(installer.TRAVA_APT)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.addCleanup(processo.communicate)
+        processo.stdout.readline()
+        return processo
+
+    def test_busy_apt_stops_before_authorization(self):
+        self.ocupar_apt()
+        with patch.object(installer, "LIMITE_APT", 0.3), patch.object(installer, "INTERVALO_AVISO", 0.1):
+            self.assert_sem_contato(3, "--silent")
+        self.assertIn("Aguardando outro programa liberar o apt: 0 de 0.3 segundos.", self.saida)
+        self.assertIn("O apt continua em uso por outro programa", self.saida)
+
+    def test_authorization_is_requested_after_apt_is_released(self):
+        processo = self.ocupar_apt()
+        with patch.object(installer.time, "sleep", side_effect=lambda _: (processo.kill(), processo.wait())):
+            self.assertEqual(self.main("--silent"), 0)
+        self.pair.assert_called_once()
+        self.assertIn("Aguardando outro programa liberar o apt: 0 de 300 segundos.", self.saida)
+
+    def test_busy_apt_does_not_matter_when_no_package_is_installed(self):
+        self.ocupar_apt()
+        self.instalado()
+        self.assertEqual(self.main("--silent"), 0)
+        self.assertNotIn("liberar o apt", self.saida)
 
     def test_one_execution_at_a_time(self):
         with installer.trava():
@@ -337,6 +368,19 @@ class InstalacaoTests(LinuxTestCase):
                       'no-ssl-check = "0"', 'debug = "0"', 'no-httpd = "1"', 'delaytime = "10"'):
             self.assertIn(linha, texto)
 
+    def test_each_stage_is_reported(self):
+        self.assertEqual(self.main("--silent"), 0)
+        etapas = ["Atualizando as listas de pacotes (até 1800 segundos).",
+                  "Aguardando a atualização das listas de pacotes: 15 de 1800 segundos.",
+                  "Instalando os pacotes necessários (até 1800 segundos).",
+                  "Aguardando a instalação dos pacotes necessários: 15 de 1800 segundos.",
+                  "Instalando o GLPI Agent (até 1800 segundos).",
+                  "Aguardando a instalação do GLPI Agent: 15 de 1800 segundos.",
+                  "Gravando e conferindo", "Enviando o primeiro inventário", "Inventário imediato concluído.", "Iniciando o serviço"]
+        posicoes = [self.saida.find(etapa) for etapa in etapas]
+        self.assertNotIn(-1, posicoes)
+        self.assertEqual(posicoes, sorted(posicoes))
+
     def test_installed_agent_only_gets_the_configuration(self):
         self.instalado()
         self.assertEqual(self.main("--silent"), 0)
@@ -410,11 +454,11 @@ class InstalacaoTests(LinuxTestCase):
     def test_signal_waits_for_the_package_manager(self):
         eventos = []
 
-        def pacotes(args, *resto):
+        def pacotes(args, *resto, **opcoes):
             if "--no-question" in args:
                 os.kill(os.getpid(), signal.SIGINT)
                 eventos.append("pacotes concluídos")
-            return self.sistema(args, *resto)
+            return self.sistema(args, *resto, **opcoes)
 
         with patch.object(installer, "executar", side_effect=pacotes):
             self.assertEqual(self.main("--silent"), 130)
@@ -446,9 +490,9 @@ class InventarioTests(LinuxTestCase):
 
     def test_timeout_reports_progress_and_stops_the_agent_and_its_children(self):
         self.agente_responde(f"sleep 60 & echo $! > {self.pasta}/filho; wait")
-        with patch.object(installer, "LIMITE_INVENTARIO", 0.6), patch.object(installer, "INTERVALO_INVENTARIO", 0.2):
+        with patch.object(installer, "LIMITE_INVENTARIO", 0.6), patch.object(installer, "INTERVALO_AVISO", 0.2):
             self.assertFalse(installer.inventario_imediato(self.mensagens.append))
-        self.assertIn("Aguardando o agente", " ".join(self.mensagens))
+        self.assertIn("Aguardando o agente enviar o primeiro inventário: 0 de 0.6 segundos.", self.mensagens)
         self.assertIn("Tempo limite", self.mensagens[-1])
         filho = int((self.pasta / "filho").read_text(encoding="utf-8"))
         estado = Path(f"/proc/{filho}/stat")
@@ -519,6 +563,13 @@ class ExecutarTests(unittest.TestCase):
         self.assertIn("erro", saida)
         self.assertIn("https_proxy=http://proxy.example.test:3128", saida)
         self.assertNotIn("PERL5LIB", saida)
+
+    def test_long_command_reports_progress_and_keeps_the_output(self):
+        segundos = []
+        with patch.object(installer, "INTERVALO_AVISO", 1):
+            resultado = installer.executar(["/bin/sh", "-c", "echo início; sleep 2.5; echo fim"], 10, avisar=segundos.append)
+        self.assertEqual(resultado, (0, "início\nfim\n"))
+        self.assertEqual(segundos, [1, 2])
 
     def test_time_limit_stops_the_whole_group(self):
         with self.assertRaisesRegex(ValueError, "limite"):
