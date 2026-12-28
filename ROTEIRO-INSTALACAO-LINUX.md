@@ -131,11 +131,72 @@ Os [códigos de saída](README.md#códigos-de-saída) estão no README.
 | Código `3`, sistema não suportado ou sem systemd | O instalador não atende este sistema. Nenhuma solicitação foi criada. |
 | Código `3`, repositórios não autorizados | Veja [Repositórios extras](#repositórios-extras-em-rhel-e-derivados). |
 | Código `3`, falha de conexão | Confira DNS, VPN e acesso HTTPS ao GLPI. Para usar proxy na autorização e nos pacotes, passe `https_proxy` ao comando: `sudo https_proxy=http://proxy:3128 .../instalador-glpi.sh`. O agente não usa essa variável; configure `proxy` em `conf.d`. |
+| Código `3`, a conexão não abre no próprio servidor do GLPI | Veja [Instalar no próprio servidor do GLPI](#instalar-no-próprio-servidor-do-glpi). |
+| Código `3`, `apt` em uso por outro programa | O instalador espera até 300 segundos antes de pedir a autorização. Veja o que está em execução com `ps -eo pid,tty,etime,args \| grep -E '[a]pt\|[d]pkg'`. Uma atualização pode estar parada em uma pergunta de outro terminal: responda a ela, sem encerrar o processo nem apagar a trava. |
 | Código `4`, instalação de pacotes | As últimas linhas do `apt` ou do `dnf` aparecem na saída. Corrija os repositórios do sistema e execute novamente. Cada execução pede uma nova aprovação. |
 | Código `4` ou `8`, valores diferentes dos esperados | Outro arquivo em `/etc/glpi-agent` sobrepõe os parâmetros citados. Procure com `sudo grep -rn '<parâmetro>' /etc/glpi-agent`. |
 | Aviso de opções do serviço | O serviço define `OPTIONS`, que vale mais que os arquivos. Confira com `systemctl cat glpi-agent`. |
 | Código `6` | Extraia o pacote como root em `/opt/InstaladorGLPI`. |
 | Código `9` | O serviço está ativo, mas o inventário imediato falhou. Consulte `journalctl -u glpi-agent` e o GLPI. |
+
+### Instalar no próprio servidor do GLPI
+
+Quando o GLPI fica atrás de um proxy ou NAT, o servidor pode não alcançar o próprio endereço público. Compare o acesso normal com o acesso direto pelo IP interno:
+
+```bash
+curl -sS -m 10 -o /dev/null -w '%{http_code}\n' https://<endereço-do-glpi>/
+curl -sS -m 10 -o /dev/null -w '%{http_code}\n' --resolve <endereço-do-glpi>:443:<IP-interno> https://<endereço-do-glpi>/
+```
+
+Se só o segundo responder, sem erro de certificado, combine com a Infra a linha abaixo no `/etc/hosts` do servidor e execute o instalador novamente. Mantenha a linha: o agente usa o mesmo endereço em todos os inventários.
+
+```text
+<IP-interno>  <endereço-do-glpi>
+```
+
+Se o segundo mostrar erro de certificado, o certificado válido está só no proxy. Há duas soluções; nenhuma desliga a verificação do certificado:
+
+1. **Pela rede (preferível):** a Infra libera o acesso HTTPS do servidor ao endereço público do GLPI. Nada muda no servidor.
+2. **No próprio servidor:** o Apache atende o endereço do GLPI também em `127.0.0.1`, com um certificado local em que só este servidor confia. O acesso dos usuários, pelo proxy, não muda.
+
+Para a segunda solução, no Debian e no Ubuntu, como root:
+
+```bash
+H=<endereço-do-glpi>
+apache2ctl -S                                      # mostra o arquivo do site na porta 443
+SITE=/etc/apache2/sites-available/<arquivo-do-site>.conf
+
+openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 -subj "/CN=$H" \
+  -addext "subjectAltName=DNS:$H" -addext 'basicConstraints=critical,CA:FALSE' \
+  -keyout /etc/ssl/private/glpi-local.key -out /usr/local/share/ca-certificates/glpi-local.crt
+chmod 600 /etc/ssl/private/glpi-local.key
+update-ca-certificates
+cp "$SITE" /etc/apache2/sites-available/glpi-local.conf
+```
+
+Em `glpi-local.conf`, deixe só o bloco da porta 443 e altere três linhas:
+
+```apache
+<VirtualHost 127.0.0.1:443>
+    SSLCertificateFile /usr/local/share/ca-certificates/glpi-local.crt
+    SSLCertificateKeyFile /etc/ssl/private/glpi-local.key
+```
+
+Remova também `SSLCertificateChainFile`, se existir. Depois ative e confira. O último comando deve mostrar um código como `200` ou `302`, sem erro de certificado:
+
+```bash
+a2ensite glpi-local
+apache2ctl configtest && systemctl reload apache2
+curl -sS -m 10 -o /dev/null -w '%{http_code}\n' --resolve "$H:443:127.0.0.1" "https://$H/"
+```
+
+Só então acrescente a linha ao `/etc/hosts` e execute o instalador:
+
+```bash
+echo "127.0.0.1  $H" >> /etc/hosts
+```
+
+O GLPI verá este servidor com o IP `127.0.0.1` nesta solução. Se o cliente OAuth do bloco tem restrição de IP, inclua o endereço de origem correspondente à solução escolhida. Para desfazer a segunda, remova a linha do `/etc/hosts`, execute `a2dissite glpi-local`, recarregue o Apache, apague os dois arquivos do certificado e execute `update-ca-certificates --fresh`.
 
 ## 7. Remover
 
