@@ -505,14 +505,15 @@ class InventarioTests(LinuxTestCase):
 
 
 class LinhaDeComandoTests(LinuxTestCase):
-    def test_code_and_link_are_shown(self):
+    def test_code_is_shown_with_the_menu_and_without_the_address(self):
         def pair(portal, notify, cancelled, on_code, machine):
             on_code("ABCDE-FGH23", portal, machine)
             return self.config
         self.pair.side_effect = pair
         self.assertEqual(self.main(), 0)
         self.assertIn("Código de aprovação: ABCDE-FGH23", self.saida)
-        self.assertIn("https://glpi.example.test/plugins/x/aprove?codigo=ABCDE-FGH23", self.saida)
+        self.assertIn("Configurar > Instalador do inventário", self.saida)
+        self.assertNotIn("https://", self.saida)
 
     def test_invalid_code_is_not_shown(self):
         self.pair.side_effect = lambda portal, notify, cancelled, on_code, machine: on_code("x" * 43, portal, machine)

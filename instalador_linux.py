@@ -464,12 +464,12 @@ def executar_instalador(opcoes, notify):
         return 6
     codigo = 4 if opcoes.aplicar_configuracao else 3
 
-    def show_code(code, portal, machine):
+    def show_code(code, _portal, machine):
         if not isinstance(code, str) or re.fullmatch(r"[A-Z0-9]{5}-[A-Z0-9]{5}", code) is None:
             raise ValueError("Código de aprovação inválido.")
         notify(f"Computador: {machine}")
         notify(f"Código de aprovação: {code}")
-        notify(f"Abra em qualquer dispositivo e confira o código e o computador: {portal}/aprove?codigo={code}")
+        notify("No GLPI, acesse Configurar > Instalador do inventário, informe o código e confira o nome do computador.")
 
     tratar_sinais(interromper)
     try:

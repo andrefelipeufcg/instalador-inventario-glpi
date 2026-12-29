@@ -30,7 +30,7 @@ sudo tar -xzf InstaladorGLPI-Linux-<tag>.tar.gz -C /opt/InstaladorGLPI --no-same
 sudo /opt/InstaladorGLPI/InstaladorGLPI-Linux-<tag>/instalador-glpi.sh
 ```
 
-1. Abra o link exibido em qualquer dispositivo, ou informe o código em **Configurar > Instalador do inventário**.
+1. Em qualquer dispositivo, entre no GLPI, acesse **Configurar > Instalador do inventário** e informe o código exibido.
 2. Confira o nome do computador, escolha a área e o bloco e clique em **Autorizar instalação** dentro da validade (padrão: 10 minutos).
 3. Acompanhe até a linha `Instalador encerrado (código 0)`. O inventário imediato pode levar até 5 minutos.
 

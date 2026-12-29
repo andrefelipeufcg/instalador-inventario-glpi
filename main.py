@@ -205,8 +205,7 @@ class MainWindow(QWidget):
         )
         self.instructions.setText(
             "Em outro dispositivo, entre no GLPI com sua conta institucional. "
-            "Acesse Configurar > Instalador do inventário ou abra o endereço direto:\n"
-            f"{portal}/aprove\n\n"
+            "Acesse Configurar > Instalador do inventário.\n\n"
             f"Informe o código abaixo e confira se o computador exibido é {machine}."
         )
         self.code_field.setText(code)

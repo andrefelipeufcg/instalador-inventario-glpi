@@ -31,7 +31,7 @@ O agente envia o inventário ao GLPI por HTTPS, com verificação do certificado
 2. Execute `InstaladorGLPI<tag>.exe`, autorize a elevação do Windows e clique em **Instalar ou reconfigurar agente**.
 3. Escolha onde vai aprovar:
    - **Opção 1, neste dispositivo:** o botão abre a tela de aprovação do GLPI no navegador padrão, com o código já preenchido. Ao terminar, clique em **Sair** no GLPI.
-   - **Opção 2, em outro dispositivo:** no celular ou notebook, entre no GLPI, acesse **Configurar > Instalador do inventário** (ou o endereço exibido na janela) e informe o código. O botão **Copiar código** copia o código.
+   - **Opção 2, em outro dispositivo:** no celular ou notebook, entre no GLPI, acesse **Configurar > Instalador do inventário** e informe o código. O botão **Copiar código** copia o código.
 4. Aprove dentro da validade da solicitação: 10 minutos por padrão, ajustável no plugin.
 5. Acompanhe as etapas no log da janela. O botão **Copiar log** copia o conteúdo. Ao final, confira o resultado no GLPI.
 
@@ -64,7 +64,7 @@ sudo tar -xzf InstaladorGLPI-Linux-<tag>.tar.gz -C /opt/InstaladorGLPI --no-same
 sudo /opt/InstaladorGLPI/InstaladorGLPI-Linux-<tag>/instalador-glpi.sh
 ```
 
-O terminal mostra o código e o link de aprovação, que pode ser aberto em qualquer dispositivo. A configuração fica em `/etc/glpi-agent/conf.d/99-instalador-glpi.cfg`, que só o root lê; o `agent.cfg` e os outros arquivos não são alterados. Se algo falhar antes de o serviço ficar ativo, a configuração anterior e o estado do serviço são restaurados.
+O terminal mostra o código de aprovação. Em qualquer dispositivo, entre no GLPI, acesse **Configurar > Instalador do inventário** e informe o código. A configuração fica em `/etc/glpi-agent/conf.d/99-instalador-glpi.cfg`, que só o root lê; o `agent.cfg` e os outros arquivos não são alterados. Se algo falhar antes de o serviço ficar ativo, a configuração anterior e o estado do serviço são restaurados.
 
 | Opção | Uso |
 | --- | --- |

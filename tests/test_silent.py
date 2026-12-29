@@ -9,6 +9,20 @@ if os.name == "nt":
 
 
 @unittest.skipUnless(os.name == "nt", "Requer Windows")
+class WindowTests(unittest.TestCase):
+    def test_other_device_shows_the_menu_and_not_the_address(self):
+        with patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}):
+            app = installer.QApplication([])
+        self.addCleanup(app.quit)
+        janela = installer.MainWindow()
+        janela.show_code("ABCDE-FGH23", "https://glpi.test/x", "PC-01")
+        texto = janela.instructions.text()
+        self.assertIn("Acesse Configurar > Instalador do inventário.", texto)
+        self.assertIn("PC-01", texto)
+        self.assertNotIn("https://", texto)
+
+
+@unittest.skipUnless(os.name == "nt", "Requer Windows")
 class SilentTests(unittest.TestCase):
     def setUp(self):
         self.log_file = Path(self.enterContext(TemporaryDirectory())) / "execucao.log"
