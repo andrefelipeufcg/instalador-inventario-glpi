@@ -189,6 +189,10 @@ Remova também `SSLCertificateChainFile`, se existir. Se o site restringe por IP
     Require ip 127.0.0.1
     # mantenha as linhas Require ip que já existem
 </Location>
+<Location "/api.php/token">
+    Require ip 127.0.0.1
+    # mantenha as linhas Require ip que já existem
+</Location>
 ```
 
 Depois ative e confira. O último comando deve mostrar um código como `200` ou `302`, sem erro de certificado:
