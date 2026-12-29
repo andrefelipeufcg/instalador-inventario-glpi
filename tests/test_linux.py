@@ -1,3 +1,4 @@
+import contextlib
 import hashlib
 import io
 import os
@@ -8,6 +9,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -500,8 +502,12 @@ class InventarioTests(LinuxTestCase):
         self.assertIn("Aguardando o agente enviar o primeiro inventário: 0 de 0.6 segundos.", self.mensagens)
         self.assertIn("Tempo limite", self.mensagens[-1])
         filho = int((self.pasta / "filho").read_text(encoding="utf-8"))
-        estado = Path(f"/proc/{filho}/stat")
-        self.assertTrue(not estado.exists() or estado.read_text().split()[2] == "Z")
+        estado, prazo = Path(f"/proc/{filho}/stat"), time.monotonic() + 5
+        # O sistema leva alguns milissegundos para encerrar o filho depois do sinal.
+        with contextlib.suppress(FileNotFoundError, ProcessLookupError):
+            while estado.read_text(encoding="utf-8").split()[2] != "Z":
+                self.assertLess(time.monotonic(), prazo, "O processo filho continuou em execução.")
+                time.sleep(0.01)
 
 
 class LinhaDeComandoTests(LinuxTestCase):
