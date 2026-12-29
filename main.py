@@ -31,7 +31,7 @@ try:
     from release_settings import VERSAO  # gerado pelo .spec no build; fora do executável não existe
 except ImportError:
     VERSAO = ""
-TITULO = "Instalador de inventário · UFCG" + (f" ({VERSAO})" if VERSAO else "")
+TITULO = "Instalador de inventário" + (f" ({VERSAO})" if VERSAO else "")
 ORIENTACAO_PASTA = r"Extraia o pacote do instalador em C:\Program Files\InstaladorGLPI e execute novamente."
 CLSID_SHELL_WINDOWS = "{9BA05972-F6A8-11CF-A442-00A0C90A8F39}"
 SID_TOP_LEVEL_BROWSER = pywintypes.IID("{4C96BE40-915C-11CF-99D3-00AA004AE837}")

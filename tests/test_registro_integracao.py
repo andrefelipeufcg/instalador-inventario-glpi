@@ -20,7 +20,7 @@ ACESSO = winreg.KEY_WOW64_64KEY if os.name == "nt" else 0
 @unittest.skipUnless(HABILITADO, "Grava no Registro: só em ambiente descartável")
 class RegistroIntegracao(unittest.TestCase):
     def setUp(self):
-        self.key = rf"SOFTWARE\UFCG-GLPI-Teste-{uuid.uuid4().hex}"
+        self.key = rf"SOFTWARE\Instalador-GLPI-Teste-{uuid.uuid4().hex}"
         self.enterContext(patch.object(installer, "KEY", self.key))
         self.addCleanup(self.apagar)
         self.settings = installer.agent_settings({
@@ -92,8 +92,8 @@ class RegistroIntegracao(unittest.TestCase):
     def test_protected_key_is_kept_without_recreation(self):
         installer.configure_registry(self.settings)
         with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, self.key, 0, winreg.KEY_READ | ACESSO) as aberta:
-            installer.configure_registry({**self.settings, "tag": "TESTE-BB"})
-            self.assertEqual(winreg.QueryValueEx(aberta, "tag")[0], "TESTE-BB")
+            installer.configure_registry({**self.settings, "tag": "TESTE-02"})
+            self.assertEqual(winreg.QueryValueEx(aberta, "tag")[0], "TESTE-02")
 
     def test_failure_before_commit_keeps_previous_state(self):
         self.criar_chave_herdada()

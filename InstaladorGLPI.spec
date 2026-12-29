@@ -17,13 +17,11 @@ if max(numeros) > 0xFFFF:
 versao_info = VSVersionInfo(
     ffi=FixedFileInfo(filevers=numeros, prodvers=numeros),
     kids=[StringFileInfo([StringTable('041604B0', [
-        StringStruct('CompanyName', 'STI/UFCG'),
         StringStruct('FileDescription', 'Instalador do inventário GLPI'),
         StringStruct('FileVersion', versao or 'desenvolvimento'),
         StringStruct('ProductName', 'Instalador do inventário GLPI'),
         StringStruct('ProductVersion', versao or 'desenvolvimento'),
         StringStruct('OriginalFilename', f'InstaladorGLPI{versao}.exe'),
-        StringStruct('LegalCopyright', 'STI/UFCG'),
     ])]), VarFileInfo([VarStruct('Translation', [0x0416, 1200])])])
 metadata = root / 'build' / 'public.json'
 public = json.loads(metadata.read_text(encoding='utf-8'))

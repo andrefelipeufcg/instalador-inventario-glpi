@@ -20,7 +20,7 @@ class SilentTests(unittest.TestCase):
         self.msi = Mock()
         self.portal = "https://glpi.test/plugins/instaladorinventarioplugin"
         self.public = self.enterContext(patch.object(installer, "public_config", return_value=(self.portal, self.msi, "hash")))
-        self.pair = self.enterContext(patch.object(installer, "obtain_config", return_value={"tag": "STI-BB"}))
+        self.pair = self.enterContext(patch.object(installer, "obtain_config", return_value={"tag": "AREA-02"}))
         self.install = self.enterContext(patch.object(installer, "install_agent"))
         self.addCleanup(self.ui.assert_not_called)
 
@@ -30,7 +30,7 @@ class SilentTests(unittest.TestCase):
         steps.attach_mock(self.install, "install")
         self.assertEqual(installer.main(), 0)
         self.assertEqual([call[0] for call in steps.mock_calls], ["pair", "install"])
-        self.assertEqual(self.install.call_args.args[:3], (self.msi, "hash", {"tag": "STI-BB"}))
+        self.assertEqual(self.install.call_args.args[:3], (self.msi, "hash", {"tag": "AREA-02"}))
 
     def test_without_elevation_does_not_request_authorization(self):
         self.admin.return_value = 0

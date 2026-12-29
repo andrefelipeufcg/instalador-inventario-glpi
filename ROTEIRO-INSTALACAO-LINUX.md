@@ -7,7 +7,7 @@ Use este roteiro apenas em computadores que você está autorizado a administrar
 - **Sistema:** Debian 11+, Ubuntu 20.04+ ou RHEL, Rocky, AlmaLinux e Oracle Linux 8+, com systemd.
 - **Acesso:** root ou `sudo`, HTTPS até o GLPI e acesso aos repositórios de pacotes do sistema.
 - **Python 3:** já vem nesses sistemas. Em uma instalação mínima sem ele, use `sudo apt-get install python3` no Debian e no Ubuntu.
-- **Nome do computador:** o GLPI recebe o nome curto (`servidor-01`, não `servidor-01.setor.ufcg.edu.br`). Corrija-o antes com `hostnamectl`, se necessário.
+- **Nome do computador:** o GLPI recebe o nome curto (`servidor-01`, não `servidor-01.setor.exemplo.edu.br`). Corrija-o antes com `hostnamectl`, se necessário.
 - **Agente por Snap, AppImage ou cron:** remova-o antes. Com o pacote `.deb` ou `.rpm` já instalado, a versão é mantida e só a configuração muda.
 - **No GLPI:** **Aceitar solicitações** ligado, bloco de destino ativo e associado a um cliente OAuth, e seu perfil liberado para o bloco.
 
@@ -116,11 +116,11 @@ O `--aplicar-configuracao` reaplica as permissões e confere os valores que o ag
 
 | Caminho | Conteúdo | Permissão |
 | --- | --- | --- |
-| `/etc/glpi-agent/conf.d/99-instalador-ufcg.cfg` | Servidor, etiqueta e credencial do bloco | `root:root`, `0600` |
+| `/etc/glpi-agent/conf.d/99-instalador-glpi.cfg` | Servidor, etiqueta e credencial do bloco | `root:root`, `0600` |
 | Log de `--log-file` | Etapas, sem credenciais | `0600` |
 | Pasta do pacote | Instalador | Escrita só do root, até a raiz |
 
-O arquivo `99-instalador-ufcg.cfg` é lido por último e substituído a cada execução. Outros ajustes do agente, como `proxy`, devem ficar em um arquivo separado em `/etc/glpi-agent/conf.d/`.
+O arquivo `99-instalador-glpi.cfg` é lido por último e substituído a cada execução. Outros ajustes do agente, como `proxy`, devem ficar em um arquivo separado em `/etc/glpi-agent/conf.d/`.
 
 ## 6. Solução de problemas
 
@@ -212,7 +212,7 @@ O GLPI verá este servidor com o IP `127.0.0.1` nesta solução. Se o cliente OA
 ```bash
 sudo systemctl disable --now glpi-agent
 sudo apt-get purge glpi-agent    # no RHEL e derivados: sudo dnf remove glpi-agent
-sudo rm -f /etc/glpi-agent/conf.d/99-instalador-ufcg.cfg
+sudo rm -f /etc/glpi-agent/conf.d/99-instalador-glpi.cfg
 ```
 
-Remover o pacote não apaga o arquivo `99-instalador-ufcg.cfg`, que contém a credencial do bloco.
+Remover o pacote não apaga o arquivo `99-instalador-glpi.cfg`, que contém a credencial do bloco.

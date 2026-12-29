@@ -1,4 +1,4 @@
-# Instalador de inventário GLPI da UFCG
+# Instalador de inventário GLPI
 
 Instalador do GLPI Agent para Windows x64 e Linux, com aprovação no GLPI. Cada instalação é autorizada por um técnico no plugin **Instalador do inventário** ([instalador-inventario-plugin](https://github.com/andrefelipeufcg/instalador-inventario-plugin)), que define o bloco ou setor do computador. Depois da aprovação, o instalador instala ou reconfigura o agente, envia o primeiro inventário e deixa o serviço em execução.
 
@@ -64,7 +64,7 @@ sudo tar -xzf InstaladorGLPI-Linux-<tag>.tar.gz -C /opt/InstaladorGLPI --no-same
 sudo /opt/InstaladorGLPI/InstaladorGLPI-Linux-<tag>/instalador-glpi.sh
 ```
 
-O terminal mostra o código e o link de aprovação, que pode ser aberto em qualquer dispositivo. A configuração fica em `/etc/glpi-agent/conf.d/99-instalador-ufcg.cfg`, que só o root lê; o `agent.cfg` e os outros arquivos não são alterados. Se algo falhar antes de o serviço ficar ativo, a configuração anterior e o estado do serviço são restaurados.
+O terminal mostra o código e o link de aprovação, que pode ser aberto em qualquer dispositivo. A configuração fica em `/etc/glpi-agent/conf.d/99-instalador-glpi.cfg`, que só o root lê; o `agent.cfg` e os outros arquivos não são alterados. Se algo falhar antes de o serviço ficar ativo, a configuração anterior e o estado do serviço são restaurados.
 
 | Opção | Uso |
 | --- | --- |

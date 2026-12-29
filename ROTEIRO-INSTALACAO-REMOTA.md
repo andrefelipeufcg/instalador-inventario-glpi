@@ -7,7 +7,7 @@ Use este roteiro em produção ou homologação, apenas em computadores que voc�
 | Ambiente | Pacote | Onde aprovar |
 | --- | --- | --- |
 | Produção | Release estável `vX.Y.Z`; o [roteiro de produção](ROTEIRO-INSTALACAO-SILENCIOSA-PRODUCAO.md) baixa a **Latest** sem pedir entrada | **Instalador do inventário** no GLPI de produção |
-| Homologação | Pré-release `vX.Y.Z-hom`; o [roteiro de homologação](ROTEIRO-INSTALACAO-SILENCIOSA-HOMOLOGACAO.md) pede a tag exata | **Instalador do inventário** ou [tela de aprovação da homologação](https://centraldeservicos.hom.sti.ufcg.edu.br/plugins/instaladorinventarioplugin/aprove) |
+| Homologação | Pré-release `vX.Y.Z-hom`; o [roteiro de homologação](ROTEIRO-INSTALACAO-SILENCIOSA-HOMOLOGACAO.md) pede a tag exata | **Instalador do inventário** ou tela de aprovação da homologação (`https://<endereço-do-glpi>/plugins/instaladorinventarioplugin/aprove`) |
 
 1. Peça a um administrador do ambiente escolhido para confirmar que **Aceitar solicitações** está ligado e que seu perfil ativo está liberado para o bloco de destino. Aprovar pelo código não exige permissão de configuração; ver a fila exige.
 2. Para distribuição remota, fixe a versão do ambiente que foi validada no piloto e mantenha a pasta `_internal` junto do executável. Não combine o ZIP de um ambiente com a tela de aprovação do outro. Não distribua credenciais OAuth junto com o pacote.
@@ -22,7 +22,7 @@ Se o agente já estiver instalado, ele será reconfigurado para o bloco aprovado
 | Teste no seu próprio Windows | PowerShell local como administrador | No próprio terminal, com log ao vivo |
 | Outro PC sem distribuição centralizada | Técnico inicia no PC de destino; você aprova do seu navegador | PowerShell do PC de destino e GLPI |
 | PC inscrito no Intune | Aplicativo Win32 obrigatório em contexto Sistema | Intune, log do PC e GLPI |
-| PC gerenciado por Active Directory | GPO com script de inicialização para o instalador da UFCG | Console da Infra, log do PC e GLPI |
+| PC gerenciado por Active Directory | GPO com script de inicialização para o instalador de inventário | Console da Infra, log do PC e GLPI |
 | PC com PowerShell Remoting institucional já disponível | Sessão autorizada de WinRM, primeiro em um único PC | Sessão da Infra, log do PC e GLPI |
 | PC sob outra ferramenta institucional de gestão | Distribuição de aplicativo ou tarefa gerenciada | Console da ferramenta, log do PC e GLPI |
 
@@ -39,7 +39,7 @@ No PC que será inventariado, siga o roteiro silencioso do ambiente escolhido na
 
 ### Active Directory / GPO
 
-A Infra pode usar uma GPO de computador, limitada a uma UO ou grupo de teste. Para manter o pareamento da UFCG, a ação deve executar o **pacote da UFCG** em modo silencioso, por exemplo por um script de inicialização gerenciado que copie o pacote para `C:\Program Files\InstaladorGLPI` e o execute a partir dessa pasta. Use um compartilhamento autorizado e somente leitura para os computadores que recebem o pacote; registre o resultado localmente e planeje o prazo de execução para não prender a inicialização do Windows enquanto se aguarda aprovação.
+A Infra pode usar uma GPO de computador, limitada a uma UO ou grupo de teste. Para manter a aprovação pelo GLPI, a ação deve executar o **pacote do instalador** em modo silencioso, por exemplo por um script de inicialização gerenciado que copie o pacote para `C:\Program Files\InstaladorGLPI` e o execute a partir dessa pasta. Use um compartilhamento autorizado e somente leitura para os computadores que recebem o pacote; registre o resultado localmente e planeje o prazo de execução para não prender a inicialização do Windows enquanto se aguarda aprovação.
 
 Publique no compartilhamento o **ZIP** da release, não a pasta extraída, e grave no próprio script o SHA-256 aprovado. O script copia o ZIP para o disco local, confere, extrai e executa:
 

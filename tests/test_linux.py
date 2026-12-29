@@ -98,7 +98,7 @@ class LinuxTestCase(unittest.TestCase):
         self.agente_responde("echo '[info] running task Inventory' >&2")
         self.estado = self.pasta / "var" / "https..__glpi.example.test" / "last_state.json"
         for nome, valor in {
-            "DONO": (os.getuid(), os.getgid()), "PASTA": self.pacote, "CONF": self.pasta / "conf.d" / "99-instalador-ufcg.cfg",
+            "DONO": (os.getuid(), os.getgid()), "PASTA": self.pacote, "CONF": self.pasta / "conf.d" / "99-instalador-glpi.cfg",
             "ESTADO": self.pasta / "var", "TRAVA": self.pasta / "trava", "TRAVA_APT": self.pasta / "lock-frontend", "TEMPORARIOS": self.pasta,
             "OS_RELEASE": self.pasta / "os-release", "SYSTEMD": self.pasta, "AGENTE": str(self.agente),
             "INCOMPATIVEIS": (("Snap", (str(self.pasta / "snap"),)),), "ESPERA_SERVICO": 0, "executar": self.sistema,

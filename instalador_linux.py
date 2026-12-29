@@ -23,7 +23,7 @@ from pairing import agent_settings, obtain_config
 
 DONO = (0, 0)
 PASTA = Path(__file__).resolve().parent
-CONF = Path("/etc/glpi-agent/conf.d/99-instalador-ufcg.cfg")
+CONF = Path("/etc/glpi-agent/conf.d/99-instalador-glpi.cfg")
 ESTADO = Path("/var/lib/glpi-agent")
 TRAVA = Path("/run/instalador-glpi.lock")
 TRAVA_APT = Path("/var/lib/dpkg/lock-frontend")
@@ -226,7 +226,7 @@ def copia_conferida(origem, sha256, pasta):
 
 
 def conteudo(settings):
-    linhas = ["# Gerado pelo instalador de inventário da UFCG. Não edite: uma nova execução substitui este arquivo."]
+    linhas = ["# Gerado pelo instalador de inventário GLPI. Não edite: uma nova execução substitui este arquivo."]
     for nome, valor in settings.items():
         aspas = "'" if '"' in valor else '"'
         if not valor.isprintable() or aspas in valor:
@@ -237,7 +237,7 @@ def conteudo(settings):
 
 def gravar(dados):
     # O mkstemp cria com 0600, e o agente só lê nomes terminados em .cfg.
-    descritor, temporario = mkstemp(prefix=".instalador-ufcg-", dir=str(CONF.parent))
+    descritor, temporario = mkstemp(prefix=".instalador-glpi-", dir=str(CONF.parent))
     try:
         with os.fdopen(descritor, "wb") as arquivo:
             os.fchown(arquivo.fileno(), *DONO)
