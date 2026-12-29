@@ -122,6 +122,13 @@ O `--aplicar-configuracao` reaplica as permissões e confere os valores que o ag
 
 O arquivo `99-instalador-glpi.cfg` é lido por último e substituído a cada execução. Outros ajustes do agente, como `proxy`, devem ficar em um arquivo separado em `/etc/glpi-agent/conf.d/`.
 
+Na pré-release `v1.2.0-hom`, esse arquivo tinha outro final no nome. Se o computador recebeu essa versão, renomeie-o antes de executar uma mais nova; se o `ls` abaixo já mostrar os dois arquivos, apague o antigo em vez de renomear. O nome antigo é lido depois do atual e prevalece: com outro bloco ou credencial, o instalador para com código `4`, já com a aprovação usada.
+
+```bash
+sudo sh -c 'ls /etc/glpi-agent/conf.d/99-instalador-*.cfg'
+sudo mv /etc/glpi-agent/conf.d/<nome-antigo>.cfg /etc/glpi-agent/conf.d/99-instalador-glpi.cfg
+```
+
 ## 6. Solução de problemas
 
 Os [códigos de saída](README.md#códigos-de-saída) estão no README.
