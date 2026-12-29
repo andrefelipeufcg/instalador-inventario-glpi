@@ -99,7 +99,8 @@ class LinuxTestCase(unittest.TestCase):
         self.estado = self.pasta / "var" / "https..__glpi.example.test" / "last_state.json"
         for nome, valor in {
             "DONO": (os.getuid(), os.getgid()), "PASTA": self.pacote, "CONF": self.pasta / "conf.d" / "99-instalador-glpi.cfg",
-            "ESTADO": self.pasta / "var", "TRAVA": self.pasta / "trava", "TRAVA_APT": self.pasta / "lock-frontend", "TEMPORARIOS": self.pasta,
+            "ESTADO": self.pasta / "var", "TRAVA": self.pasta / "trava", "TEMPORARIOS": self.pasta,
+            "TRAVAS_APT": (self.pasta / "lock-frontend", self.pasta / "lists-lock"),
             "OS_RELEASE": self.pasta / "os-release", "SYSTEMD": self.pasta, "AGENTE": str(self.agente),
             "INCOMPATIVEIS": (("Snap", (str(self.pasta / "snap"),)),), "ESPERA_SERVICO": 0, "executar": self.sistema,
         }.items():
@@ -183,21 +184,25 @@ class PreRequisitosTests(LinuxTestCase):
         self.assert_sem_contato(3, "--silent")
         self.assertIn("libio-socket-ssl-perl", self.saida)
 
-    def ocupar_apt(self):
+    def ocupar_apt(self, trava=0):
         """As travas do fcntl são por processo: só outro processo consegue disputar com o instalador."""
         processo = subprocess.Popen([sys.executable, "-c", "import fcntl, sys; arquivo = open(sys.argv[1], 'w'); "
                                      "fcntl.lockf(arquivo, fcntl.LOCK_EX); print('ok', flush=True); sys.stdin.read()",
-                                     str(installer.TRAVA_APT)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                                     str(installer.TRAVAS_APT[trava])], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.addCleanup(processo.communicate)
         processo.stdout.readline()
         return processo
 
     def test_busy_apt_stops_before_authorization(self):
-        self.ocupar_apt()
-        with patch.object(installer, "LIMITE_APT", 0.3), patch.object(installer, "INTERVALO_AVISO", 0.1):
-            self.assert_sem_contato(3, "--silent")
-        self.assertIn("Aguardando outro programa liberar o apt: 0 de 0.3 segundos.", self.saida)
-        self.assertIn("O apt continua em uso por outro programa", self.saida)
+        for trava, uso in enumerate(("instalação de pacotes", "atualização das listas")):
+            with self.subTest(uso=uso):
+                processo = self.ocupar_apt(trava)
+                with patch.object(installer, "LIMITE_APT", 0.3), patch.object(installer, "INTERVALO_AVISO", 0.1):
+                    self.assert_sem_contato(3, "--silent")
+                self.assertIn("Aguardando outro programa liberar o apt: 0 de 0.3 segundos.", self.saida)
+                self.assertIn("O apt continua em uso por outro programa", self.saida)
+                processo.kill()
+                processo.wait()
 
     def test_authorization_is_requested_after_apt_is_released(self):
         processo = self.ocupar_apt()

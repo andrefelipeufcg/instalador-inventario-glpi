@@ -26,7 +26,7 @@ PASTA = Path(__file__).resolve().parent
 CONF = Path("/etc/glpi-agent/conf.d/99-instalador-glpi.cfg")
 ESTADO = Path("/var/lib/glpi-agent")
 TRAVA = Path("/run/instalador-glpi.lock")
-TRAVA_APT = Path("/var/lib/dpkg/lock-frontend")
+TRAVAS_APT = (Path("/var/lib/dpkg/lock-frontend"), Path("/var/lib/apt/lists/lock"))
 TEMPORARIOS = Path("/var/lib")
 OS_RELEASE = Path("/etc/os-release")
 SYSTEMD = Path("/run/systemd/system")
@@ -188,24 +188,31 @@ def autorizar_repositorios(ausentes, opcoes, notify):
     raise ValueError("Repositórios não autorizados. Ative-os antes ou use a opção --permitir-repositorios.")
 
 
-def aguardar_apt(notify):
+def apt_livre():
     """Só confere: a trava é liberada em seguida, e o próprio apt volta a pedi-la na instalação."""
-    descritor = os.open(str(TRAVA_APT), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o640)
+    for trava in TRAVAS_APT:
+        try:
+            descritor = os.open(str(trava), os.O_RDWR | os.O_NOFOLLOW)
+        except FileNotFoundError:  # O apt cria o arquivo no primeiro uso.
+            continue
+        try:
+            fcntl.lockf(descritor, fcntl.LOCK_EX | fcntl.LOCK_NB)  # O apt usa lockf; o flock não enxerga essa trava.
+        except BlockingIOError:
+            return False
+        finally:
+            os.close(descritor)
+    return True
+
+
+def aguardar_apt(notify):
     inicio = time.monotonic()
-    try:
-        while True:
-            try:
-                fcntl.lockf(descritor, fcntl.LOCK_EX | fcntl.LOCK_NB)  # O apt usa lockf; o flock não enxerga essa trava.
-                return
-            except BlockingIOError:
-                segundos = int(time.monotonic() - inicio)
-            if segundos >= LIMITE_APT:
-                raise ValueError("O apt continua em uso por outro programa. Confira se há uma atualização em andamento "
-                                 "ou parada em uma pergunta e execute o instalador novamente.")
-            notify(f"Aguardando outro programa liberar o apt: {segundos} de {LIMITE_APT} segundos.")
-            time.sleep(INTERVALO_AVISO)
-    finally:
-        os.close(descritor)
+    while not apt_livre():
+        segundos = int(time.monotonic() - inicio)
+        if segundos >= LIMITE_APT:
+            raise ValueError("O apt continua em uso por outro programa. Confira se há uma atualização em andamento "
+                             "ou parada em uma pergunta e execute o instalador novamente.")
+        notify(f"Aguardando outro programa liberar o apt: {segundos} de {LIMITE_APT} segundos.")
+        time.sleep(INTERVALO_AVISO)
 
 
 def public_config():
