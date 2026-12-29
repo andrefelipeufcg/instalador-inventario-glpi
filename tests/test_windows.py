@@ -13,7 +13,7 @@ if os.name == "nt":
 @unittest.skipUnless(os.name == "nt", "Requer Windows")
 class WindowsTests(unittest.TestCase):
     def setUp(self):
-        self.config = {"tag": "STI-AA", "server": "https://glpi.example.test/front/inventory.php",
+        self.config = {"tag": "AREA-01", "server": "https://glpi.example.test/front/inventory.php",
                        "client_id": "client", "client_secret": "fake-sensitive"}
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(installer, "DATA_DIR", folder / "dados"))
@@ -54,7 +54,7 @@ class WindowsTests(unittest.TestCase):
 
     def monitor(self):
         """Monitor instalado em HKCU e pastas temporárias: o teste nunca toca o agente nem o Registro reais."""
-        base = rf"Software\UFCG-GLPI-Teste-{uuid.uuid4().hex}"
+        base = rf"Software\Instalador-GLPI-Teste-{uuid.uuid4().hex}"
         self.addCleanup(installer.win32api.RegDeleteTree, winreg.HKEY_CURRENT_USER, base)
         self.enterContext(patch.object(installer.winreg, "HKEY_LOCAL_MACHINE", winreg.HKEY_CURRENT_USER))
         self.enterContext(patch.object(installer, "KEY", rf"{base}\GLPI-Agent"))
@@ -280,7 +280,7 @@ class ConferenciaTests(unittest.TestCase):
                 patch.object(installer, "_conferir_chave", return_value=False), \
                 patch.object(installer, "_remover_credenciais") as remover:
             with self.assertRaises(installer.ConfiguracaoNaoConfirmada):
-                installer.configure_registry({"tag": "STI-AA"}, **kwargs)
+                installer.configure_registry({"tag": "AREA-01"}, **kwargs)
         return remover
 
     def test_unconfirmed_installation_removes_credentials(self):

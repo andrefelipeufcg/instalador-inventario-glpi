@@ -4,7 +4,7 @@ Use este roteiro em uma máquina de teste autorizada. Ele aceita apenas pré-rel
 
 ## 1. Prepare o GLPI de homologação
 
-Abra **Configurar > Instalador do inventário** ou a [tela de aprovação da homologação](https://centraldeservicos.hom.sti.ufcg.edu.br/plugins/instaladorinventarioplugin/aprove). Peça a um administrador para conferir se **Aceitar solicitações** está ligado e se o bloco de teste está ativo, associado ao cliente OAuth correto e liberado para seu perfil ativo. Não inicie duas instalações no mesmo PC. Se já houver um agente instalado, ele será reconfigurado para o destino aprovado.
+Abra **Configurar > Instalador do inventário** ou a tela de aprovação da homologação (`https://<endereço-do-glpi>/plugins/instaladorinventarioplugin/aprove`). Peça a um administrador para conferir se **Aceitar solicitações** está ligado e se o bloco de teste está ativo, associado ao cliente OAuth correto e liberado para seu perfil ativo. Não inicie duas instalações no mesmo PC. Se já houver um agente instalado, ele será reconfigurado para o destino aprovado.
 
 ## 2. Baixe e execute o script
 

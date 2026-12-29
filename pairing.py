@@ -16,6 +16,7 @@ class NoRedirect(HTTPRedirectHandler):
 
 CREATE_ATTEMPTS = 4
 POLL_SECONDS = 5
+TIMEOUT = 12
 SERVER_ERROR_SECONDS = 300
 REFUSALS = {
     "queue_full": "A fila de aprovação do GLPI está cheia.",
@@ -78,7 +79,7 @@ def obtain_config(portal, notify, cancelled, on_code=None, machine=None):
             # O Apache da homologação descarta Authorization; o plugin lê a chave também do corpo.
             body = {**body, "device": bearer}
         req = Request(portal + path, json.dumps(body).encode(), headers)
-        with client.open(req, timeout=12) as response:
+        with client.open(req, timeout=TIMEOUT) as response:
             return response.status, json.loads(response.read(16384))
 
     claiming = False
@@ -143,7 +144,9 @@ def obtain_config(portal, notify, cancelled, on_code=None, machine=None):
         elif isinstance(reason, socket.gaierror):
             detail = "Não foi possível resolver o nome do servidor. Confira o DNS e a VPN."
         elif isinstance(reason, (TimeoutError, socket.timeout)):
-            detail = "O tempo de espera pela resposta terminou."
+            detail = (f"Não foi possível abrir a conexão em {TIMEOUT} segundos. Confira a VPN, o firewall e a rota até o servidor."
+                      if isinstance(exc, URLError) else
+                      f"O servidor aceitou a conexão, mas não respondeu em {TIMEOUT} segundos.")
         elif isinstance(reason, ConnectionRefusedError):
             detail = "O servidor recusou a conexão."
         else:

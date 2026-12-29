@@ -67,8 +67,12 @@ class PairingTests(unittest.TestCase):
                 self.assertIn("Não foi possível validar o certificado TLS.", message)
                 self.assertNotIn("Windows", message)
 
-    def test_socket_timeout_is_reported_as_timeout(self):
-        self.assertIn("tempo de espera", self.failure(socket.timeout("timed out")))
+    def test_connection_timeout_differs_from_response_timeout(self):
+        # O urllib só envolve em URLError a falha ao conectar; a espera pela resposta gera o timeout direto.
+        conexao = self.failure(URLError(socket.timeout("timed out")))
+        self.assertIn("Não foi possível abrir a conexão em 12 segundos", conexao)
+        self.assertIn("firewall", conexao)
+        self.assertIn("não respondeu em 12 segundos", self.failure(socket.timeout("timed out")))
 
     def test_informed_machine_name_is_sent_and_shown(self):
         created = self.reply(b'{"device":"d","code":"ABCDE-FGH23","expires_in":600}', 201)

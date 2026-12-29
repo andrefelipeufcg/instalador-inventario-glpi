@@ -1,4 +1,4 @@
-# Instalador de inventário GLPI da UFCG
+# Instalador de inventário GLPI
 
 Instalador do GLPI Agent para Windows x64 e Linux, com aprovação no GLPI. Cada instalação é autorizada por um técnico no plugin **Instalador do inventário** ([instalador-inventario-plugin](https://github.com/andrefelipeufcg/instalador-inventario-plugin)), que define o bloco ou setor do computador. Depois da aprovação, o instalador instala ou reconfigura o agente, envia o primeiro inventário e deixa o serviço em execução.
 
@@ -64,7 +64,7 @@ sudo tar -xzf InstaladorGLPI-Linux-<tag>.tar.gz -C /opt/InstaladorGLPI --no-same
 sudo /opt/InstaladorGLPI/InstaladorGLPI-Linux-<tag>/instalador-glpi.sh
 ```
 
-O terminal mostra o código e o link de aprovação, que pode ser aberto em qualquer dispositivo. A configuração fica em `/etc/glpi-agent/conf.d/99-instalador-ufcg.cfg`, que só o root lê; o `agent.cfg` e os outros arquivos não são alterados. Se algo falhar antes de o serviço ficar ativo, a configuração anterior e o estado do serviço são restaurados.
+O terminal mostra o código e o link de aprovação, que pode ser aberto em qualquer dispositivo. A configuração fica em `/etc/glpi-agent/conf.d/99-instalador-glpi.cfg`, que só o root lê; o `agent.cfg` e os outros arquivos não são alterados. Se algo falhar antes de o serviço ficar ativo, a configuração anterior e o estado do serviço são restaurados.
 
 | Opção | Uso |
 | --- | --- |
@@ -106,7 +106,7 @@ Os códigos são os mesmos no Windows e no Linux, exceto os indicados.
 | `0` | Instalação, reconfiguração ou aplicação da configuração concluída. Confira o inventário no GLPI. |
 | `1` | Parâmetros inválidos na linha de comando. |
 | `2` | O instalador não foi executado como administrador ou root. |
-| `3` | Falha na preparação ou na autorização: pacote incompleto, conexão com o GLPI ou solicitação expirada. No Linux, também sistema não suportado, repositórios não autorizados ou outra execução em andamento. |
+| `3` | Falha na preparação ou na autorização: pacote incompleto, conexão com o GLPI ou solicitação expirada. No Linux, também sistema não suportado, repositórios não autorizados, `apt` em uso por outro programa ou outra execução em andamento. |
 | `4` | Falha ao instalar ou configurar o agente. Consulte a última etapa do log. |
 | `5` | Não foi possível criar o arquivo de log. |
 | `6` | O pacote não está em uma pasta que só administradores, ou o root, possam alterar. |
