@@ -170,6 +170,9 @@ class MainWindow(QWidget):
         self.log = QPlainTextEdit(readOnly=True)
         self.log.setFont(QFont("Consolas", 10))
         self.log.setMinimumHeight(150)
+        # O fim do log também muda depois da mensagem, quando a barra aparece ou o botão Sair encurta a área.
+        barra = self.log.verticalScrollBar()
+        barra.rangeChanged.connect(lambda _minimo, maximo: barra.setValue(maximo))
         log_layout.addWidget(self.log)
         self.log_panel.hide()
         layout.addWidget(self.log_panel, 1)
@@ -239,7 +242,6 @@ class MainWindow(QWidget):
             self.status.show()
         else:
             self.log.appendPlainText(f"[{strftime('%H:%M:%S')}] {message}")
-            self.log.verticalScrollBar().setValue(self.log.verticalScrollBar().maximum())
 
     def finish(self):
         self.steps.hide()

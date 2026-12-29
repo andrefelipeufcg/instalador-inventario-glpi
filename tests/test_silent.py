@@ -10,13 +10,35 @@ if os.name == "nt":
 
 @unittest.skipUnless(os.name == "nt", "Requer Windows")
 class WindowTests(unittest.TestCase):
-    def test_other_device_shows_the_menu_and_not_the_address(self):
+    @classmethod
+    def setUpClass(cls):
         with patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}):
-            app = installer.QApplication([])
-        self.addCleanup(app.quit)
-        janela = installer.MainWindow()
-        janela.show_code("ABCDE-FGH23", "https://glpi.test/x", "PC-01")
-        texto = janela.instructions.text()
+            cls.app = installer.QApplication([])
+
+    def setUp(self):
+        self.janela = installer.MainWindow()
+        self.addCleanup(self.janela.close)
+
+    def test_log_always_shows_the_last_message(self):
+        self.janela.show()
+        self.janela.start.hide()
+        self.janela.show_installation_log()
+        self.app.processEvents()
+        log, barra = self.janela.log, self.janela.log.verticalScrollBar()
+        # Com o horário, a linha só cabe sem a barra de rolagem: quando ela aparece, todas quebram e o fim muda de lugar.
+        # No término, o botão Sair encurta o log e também muda o fim.
+        colunas = log.viewport().width() // log.fontMetrics().averageCharWidth() - len("[00:00:00] ") - 1
+        etapas = [lambda: self.janela.show_message(("a " * colunas)[:colunas - 1] + "a")] * 40
+        for numero, etapa in enumerate(etapas + [self.janela.finish]):
+            etapa()
+            self.app.processEvents()
+            with self.subTest(etapa=numero):
+                self.assertEqual(barra.value(), barra.maximum())
+        self.assertGreater(barra.maximum(), 0)
+
+    def test_other_device_shows_the_menu_and_not_the_address(self):
+        self.janela.show_code("ABCDE-FGH23", "https://glpi.test/x", "PC-01")
+        texto = self.janela.instructions.text()
         self.assertIn("Acesse Configurar > Instalador do inventário.", texto)
         self.assertIn("PC-01", texto)
         self.assertNotIn("https://", texto)
