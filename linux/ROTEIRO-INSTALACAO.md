@@ -27,7 +27,7 @@ Baixe `InstaladorGLPI-Linux-<tag>.tar.gz` da release e extraia em uma pasta que 
 ```bash
 sudo mkdir -p /opt/InstaladorGLPI
 sudo tar -xzf InstaladorGLPI-Linux-<tag>.tar.gz -C /opt/InstaladorGLPI --no-same-owner
-sudo /opt/InstaladorGLPI/InstaladorGLPI-Linux-<tag>/instalador-glpi.sh
+sudo /opt/InstaladorGLPI/InstaladorGLPI-Linux-<tag>/instalador.sh
 ```
 
 1. Em qualquer dispositivo, entre no GLPI, acesse **Configurar > Instalador do inventário** e informe o código exibido.
@@ -97,7 +97,7 @@ Cada computador gera uma solicitação, e cada uma precisa ser aprovada. Comece 
         group: root
     - name: Instalar e aguardar a aprovação
       ansible.builtin.command:
-        cmd: "{{ pasta }}/InstaladorGLPI-Linux-{{ tag }}/instalador-glpi.sh --silent"
+        cmd: "{{ pasta }}/InstaladorGLPI-Linux-{{ tag }}/instalador.sh --silent"
       async: 3600
       poll: 15
       register: instalacao
@@ -111,7 +111,7 @@ O Ansible só mostra a saída no fim da tarefa. Enquanto ela roda, aprove pela f
 ```bash
 systemctl status glpi-agent
 sudo journalctl -u glpi-agent -n 50
-sudo /opt/InstaladorGLPI/InstaladorGLPI-Linux-<tag>/instalador-glpi.sh --aplicar-configuracao
+sudo /opt/InstaladorGLPI/InstaladorGLPI-Linux-<tag>/instalador.sh --aplicar-configuracao
 ```
 
 Em **Ativos > Computadores**, confira se o horário do último inventário avançou e se a entidade e a localização estão corretas. O código `0` indica que o agente enviou o inventário sem registrar erro; a confirmação final é no GLPI.
@@ -136,7 +136,7 @@ Os [códigos de saída](../README.md#códigos-de-saída) estão no README.
 | --- | --- |
 | Código `3`, sistema não suportado ou sem systemd | O instalador não atende este sistema. Nenhuma solicitação foi criada. |
 | Código `3`, repositórios não autorizados | Veja [Repositórios extras](#repositórios-extras-em-rhel-e-derivados). |
-| Código `3`, falha de conexão | Confira DNS, VPN e acesso HTTPS ao GLPI. Para usar proxy na autorização e nos pacotes, passe `https_proxy` ao comando: `sudo https_proxy=http://proxy:3128 .../instalador-glpi.sh`. O agente não usa essa variável; configure `proxy` em `conf.d`. |
+| Código `3`, falha de conexão | Confira DNS, VPN e acesso HTTPS ao GLPI. Para usar proxy na autorização e nos pacotes, passe `https_proxy` ao comando: `sudo https_proxy=http://proxy:3128 .../instalador.sh`. O agente não usa essa variável; configure `proxy` em `conf.d`. |
 | Código `3`, a conexão não abre no próprio servidor do GLPI | Veja [Instalar no próprio servidor do GLPI](#instalar-no-próprio-servidor-do-glpi). |
 | Código `3`, `apt` em uso por outro programa | O instalador espera até 300 segundos antes de pedir a autorização. Veja o que está em execução com `ps -eo pid,tty,etime,args \| grep -E '[a]pt\|[d]pkg'`. Uma atualização pode estar parada em uma pergunta de outro terminal: responda a ela, sem encerrar o processo nem apagar a trava. |
 | Código `4`, instalação de pacotes | As últimas linhas do `apt` ou do `dnf` aparecem na saída. Corrija os repositórios do sistema e execute novamente. Cada execução pede uma nova aprovação. |

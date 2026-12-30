@@ -682,7 +682,7 @@ class ScriptsTests(unittest.TestCase):
         pasta, arquivo, pedidos = self.enterContext(TemporaryDirectory()), io.BytesIO(), []
         script = b'echo "argumentos: $*"; exit 9\n'
         with tarfile.open(fileobj=arquivo, mode="w:gz") as tar:
-            membro = tarfile.TarInfo("pacote/instalador-glpi.sh")
+            membro = tarfile.TarInfo("pacote/instalador.sh")
             membro.size = len(script)
             tar.addfile(membro, io.BytesIO(script))
         pacote = arquivo.getvalue()

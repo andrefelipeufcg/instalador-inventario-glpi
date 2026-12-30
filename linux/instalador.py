@@ -523,7 +523,7 @@ def abrir_saida():
 
 def main(args):
     with contextlib.redirect_stdout(abrir_saida()):
-        parser = argparse.ArgumentParser(prog="instalador-glpi.sh", allow_abbrev=False,
+        parser = argparse.ArgumentParser(prog="instalador.sh", allow_abbrev=False,
                                          description="Instala ou reconfigura o GLPI Agent com autorização do GLPI.")
         modo = parser.add_mutually_exclusive_group()
         modo.add_argument("--silent", action="store_true", help="não faz perguntas")

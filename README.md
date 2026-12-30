@@ -61,7 +61,7 @@ Um único pacote, usado no terminal, atende servidores e desktops:
 ```bash
 sudo mkdir -p /opt/InstaladorGLPI
 sudo tar -xzf InstaladorGLPI-Linux-<tag>.tar.gz -C /opt/InstaladorGLPI --no-same-owner
-sudo /opt/InstaladorGLPI/InstaladorGLPI-Linux-<tag>/instalador-glpi.sh
+sudo /opt/InstaladorGLPI/InstaladorGLPI-Linux-<tag>/instalador.sh
 ```
 
 O terminal mostra o código de aprovação. Em qualquer dispositivo, entre no GLPI, acesse **Configurar > Instalador do inventário** e informe o código. A configuração fica em `/etc/glpi-agent/conf.d/99-instalador-glpi.cfg`, que só o root lê; o `agent.cfg` e os outros arquivos não são alterados. Se algo falhar antes de o serviço ficar ativo, a configuração anterior e o estado do serviço são restaurados.

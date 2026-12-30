@@ -33,7 +33,7 @@ pacote=InstaladorGLPI-Linux-$versao
 rm -rf build/linux
 mkdir -p "build/linux/$pacote" dist
 install -m 644 linux/instalador.py pairing.py "files/$oficial" "build/linux/$pacote/"
-install -m 755 linux/instalador-glpi.sh "build/linux/$pacote/"
+install -m 755 linux/instalador.sh "build/linux/$pacote/"
 printf "SETTINGS = ('%s', '%s', '%s')\n" "${portal%/}" "$oficial" "$sha256" > "build/linux/$pacote/release_settings.py"
 chmod 755 "build/linux/$pacote"
 chmod 644 "build/linux/$pacote/release_settings.py"

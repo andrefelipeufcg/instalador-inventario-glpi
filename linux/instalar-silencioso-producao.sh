@@ -68,7 +68,7 @@ PYTHON
     echo "Iniciando instalação silenciosa em ${HOSTNAME%%.*}..."
     echo "Log: $pasta/instalacao.log"
     codigo=0
-    sh "$pasta/pacote/instalador-glpi.sh" --silent --log-file "$pasta/instalacao.log" "$@" || codigo=$?
+    sh "$pasta/pacote/instalador.sh" --silent --log-file "$pasta/instalacao.log" "$@" || codigo=$?
     # O pacote não é mais necessário; o log permanece na mesma pasta.
     rm -rf -- "$pasta/pacote" "$pasta/pacote.tar.gz"
     echo "Instalador encerrado. Código de saída: $codigo"
