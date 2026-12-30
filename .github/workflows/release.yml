@@ -107,8 +107,11 @@ jobs:
             hom) release_flags=(--prerelease --latest=false --notes "⚠️ **Atenção:** esta é uma versão de **homologação** e não deve ser usada em ambiente de produção."); canal=homologacao ;;
             *) echo 'Canal de release invalido.' >&2; exit 1 ;;
           esac
-          arquivos=("InstaladorGLPI-Windows-x64-$TAG.zip" "windows/instalar-silencioso-$canal.ps1"
-                    "InstaladorGLPI-Linux-$TAG.tar.gz" "linux/instalar-silencioso-$canal.sh")
+          # A release não tem pastas: o sistema vai no nome publicado.
+          mv "windows/instalar-silencioso-$canal.ps1" "instalar-silencioso-windows-$canal.ps1"
+          mv "linux/instalar-silencioso-$canal.sh" "instalar-silencioso-linux-$canal.sh"
+          arquivos=("InstaladorGLPI-Windows-x64-$TAG.zip" "instalar-silencioso-windows-$canal.ps1"
+                    "InstaladorGLPI-Linux-$TAG.tar.gz" "instalar-silencioso-linux-$canal.sh")
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" "${release_flags[@]}"
             gh release upload "$TAG" "${arquivos[@]}" --clobber --repo "$GITHUB_REPOSITORY"

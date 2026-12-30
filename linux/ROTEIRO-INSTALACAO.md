@@ -41,20 +41,20 @@ Os scripts consultam a release no GitHub, conferem o SHA-256 do pacote antes de 
 **Produção** (usa a release **Latest**):
 
 ```bash
-curl -fsSLO https://github.com/andrefelipeufcg/instalador-inventario-glpi/releases/latest/download/instalar-silencioso-producao.sh
-sudo bash instalar-silencioso-producao.sh
+curl -fsSLO https://github.com/andrefelipeufcg/instalador-inventario-glpi/releases/latest/download/instalar-silencioso-linux-producao.sh
+sudo bash instalar-silencioso-linux-producao.sh
 ```
 
 Ou em uma linha, sem salvar o script:
 
 ```bash
-curl -fsSL https://github.com/andrefelipeufcg/instalador-inventario-glpi/releases/latest/download/instalar-silencioso-producao.sh | sudo bash
+curl -fsSL https://github.com/andrefelipeufcg/instalador-inventario-glpi/releases/latest/download/instalar-silencioso-linux-producao.sh | sudo bash
 ```
 
 **Homologação** (baixe o script da pré-release e informe a tag exata; sem ela, o script pergunta):
 
 ```bash
-sudo bash instalar-silencioso-homologacao.sh v1.0.0-hom
+sudo bash instalar-silencioso-linux-homologacao.sh v1.0.0-hom
 ```
 
 Quando for necessário, acrescente `--permitir-repositorios` ao final do comando. Na instalação em uma linha, termine com `| sudo bash -s -- --permitir-repositorios`.
@@ -64,8 +64,8 @@ Quando for necessário, acrescente `--permitir-repositorios` ao final do comando
 Pelo SSH, use `-t` para acompanhar o código de aprovação:
 
 ```bash
-scp instalar-silencioso-producao.sh servidor-01:
-ssh -t servidor-01 'sudo bash instalar-silencioso-producao.sh'
+scp instalar-silencioso-linux-producao.sh servidor-01:
+ssh -t servidor-01 'sudo bash instalar-silencioso-linux-producao.sh'
 ```
 
 Se a conexão cair, o instalador para e restaura a configuração anterior; a instalação de pacotes em andamento termina antes. Para não depender da conexão, use `tmux` ou `screen`.

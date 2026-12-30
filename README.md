@@ -130,8 +130,10 @@ O workflow [`release.yml`](.github/workflows/release.yml) roda os testes no Wind
 
 | Tag | Variável | Publicação |
 | --- | --- | --- |
-| `vX.Y.Z` | `PROVISIONING_URL_PROD` | Release estável, marcada como **Latest**, com `instalar-silencioso-producao.ps1` e `instalar-silencioso-producao.sh` |
-| `vX.Y.Z-hom` | `PROVISIONING_URL_HOM` | Pré-release, com `instalar-silencioso-homologacao.ps1` e `instalar-silencioso-homologacao.sh` |
+| `vX.Y.Z` | `PROVISIONING_URL_PROD` | Release estável, marcada como **Latest**, com `instalar-silencioso-windows-producao.ps1` e `instalar-silencioso-linux-producao.sh` |
+| `vX.Y.Z-hom` | `PROVISIONING_URL_HOM` | Pré-release, com `instalar-silencioso-windows-homologacao.ps1` e `instalar-silencioso-linux-homologacao.sh` |
+
+No projeto, a pasta indica o sistema; na release, que não tem pastas, ele entra no nome. Por exemplo, `linux/instalar-silencioso-producao.sh` é publicado como `instalar-silencioso-linux-producao.sh`.
 
 A tag entra no nome dos pacotes (`InstaladorGLPI-Windows-x64-<tag>.zip` e `InstaladorGLPI-Linux-<tag>.tar.gz`) e do executável (`InstaladorGLPI<tag>.exe`). No Windows, também aparece no título da janela e em **Propriedades > Detalhes** do executável: **Versão do produto** mostra a tag; **Versão do arquivo** só aceita números (`1.0.0.0` na `v1.0.0`).
 

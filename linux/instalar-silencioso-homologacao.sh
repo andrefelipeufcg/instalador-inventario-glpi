@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Instala ou reconfigura o GLPI Agent com a pré-release de homologação informada. Uso, como root:
-#   bash instalar-silencioso-homologacao.sh [v1.0.0-hom] [--permitir-repositorios]
+#   bash instalar-silencioso-linux-homologacao.sh [v1.0.0-hom] [--permitir-repositorios]
 set -euo pipefail
 repositorio=andrefelipeufcg/instalador-inventario-glpi
 

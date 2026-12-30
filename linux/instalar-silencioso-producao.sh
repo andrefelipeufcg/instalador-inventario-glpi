@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Instala ou reconfigura o GLPI Agent com a release de produção mais recente (Latest). Uso, como root:
-#   bash instalar-silencioso-producao.sh [--permitir-repositorios]
+#   bash instalar-silencioso-linux-producao.sh [--permitir-repositorios]
 set -euo pipefail
 repositorio=andrefelipeufcg/instalador-inventario-glpi
 
