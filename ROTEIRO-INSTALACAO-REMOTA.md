@@ -7,7 +7,7 @@ Use este roteiro em produção ou homologação, apenas em computadores que voc�
 | Ambiente | Pacote | Onde aprovar |
 | --- | --- | --- |
 | Produção | Release estável `vX.Y.Z`; o [roteiro de produção](ROTEIRO-INSTALACAO-SILENCIOSA-PRODUCAO.md) baixa a **Latest** sem pedir entrada | **Instalador do inventário** no GLPI de produção |
-| Homologação | Pré-release `vX.Y.Z-hom`; o [roteiro de homologação](ROTEIRO-INSTALACAO-SILENCIOSA-HOMOLOGACAO.md) pede a tag exata | **Instalador do inventário** ou tela de aprovação da homologação (`https://<endereço-do-glpi>/plugins/instaladorinventarioplugin/aprove`) |
+| Homologação | Pré-release `vX.Y.Z-hom`; o [roteiro de homologação](ROTEIRO-INSTALACAO-SILENCIOSA-HOMOLOGACAO.md) usa a tag exata | **Instalador do inventário** ou tela de aprovação da homologação (`https://<endereço-do-glpi>/plugins/instaladorinventarioplugin/aprove`) |
 
 1. Peça a um administrador do ambiente escolhido para confirmar que **Aceitar solicitações** está ligado e que seu perfil ativo está liberado para o bloco de destino. Aprovar pelo código não exige permissão de configuração; ver a fila exige.
 2. Para distribuição remota, fixe a versão do ambiente que foi validada no piloto e mantenha a pasta `_internal` junto do executável. Não combine o ZIP de um ambiente com a tela de aprovação do outro. Não distribua credenciais OAuth junto com o pacote.

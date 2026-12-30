@@ -45,13 +45,19 @@ curl -fsSLO https://github.com/andrefelipeufcg/instalador-inventario-glpi/releas
 sudo bash instalar-silencioso-linux-producao.sh
 ```
 
+Ou em uma linha, sem salvar o script:
+
+```bash
+curl -fsSL https://github.com/andrefelipeufcg/instalador-inventario-glpi/releases/latest/download/instalar-silencioso-linux-producao.sh | sudo bash
+```
+
 **Homologação** (baixe o script da pré-release e informe a tag exata; sem ela, o script pergunta):
 
 ```bash
 sudo bash instalar-silencioso-linux-homologacao.sh v1.0.0-hom
 ```
 
-Nos dois, acrescente `--permitir-repositorios` ao final quando for necessário.
+Quando for necessário, acrescente `--permitir-repositorios` ao final do comando. Na instalação em uma linha, termine com `| sudo bash -s -- --permitir-repositorios`.
 
 ## 4. SSH e lote
 

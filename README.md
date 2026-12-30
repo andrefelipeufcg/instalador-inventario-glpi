@@ -45,7 +45,7 @@ O código de aprovação aparece no log. O caminho do log deve ser absoluto, a p
 
 Roteiros prontos:
 - [Produção](ROTEIRO-INSTALACAO-SILENCIOSA-PRODUCAO.md): baixa a release **Latest**, confere o SHA-256 do ZIP e executa.
-- [Homologação](ROTEIRO-INSTALACAO-SILENCIOSA-HOMOLOGACAO.md): pede a tag exata `vX.Y.Z-hom`.
+- [Homologação](ROTEIRO-INSTALACAO-SILENCIOSA-HOMOLOGACAO.md): usa a tag exata `vX.Y.Z-hom`, informada no comando ou quando o script pergunta.
 - [Instalador já baixado](ROTEIRO-INSTALACAO-SILENCIOSA-INSTALADOR-BAIXADO.md): usa o script `_internal\instalar-silencioso.ps1` do pacote.
 - [Remota e em lote](ROTEIRO-INSTALACAO-REMOTA.md): Intune, GPO, WinRM e outras ferramentas de gestão.
 

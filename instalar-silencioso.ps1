@@ -13,9 +13,14 @@ if (-not $identidade.IsInRole([Security.Principal.WindowsBuiltInRole]::Administr
 
 $pacote = Split-Path -Parent $PSScriptRoot
 # O nome do executável leva a tag da release (ex.: InstaladorGLPIv1.0.0.exe).
-$nomeExe = Get-ChildItem -LiteralPath $pacote -Filter 'InstaladorGLPI*.exe' -File | Select-Object -First 1 -ExpandProperty Name
+$nomeExe = @(Get-ChildItem -LiteralPath $pacote -Filter 'InstaladorGLPI*.exe' -File | Select-Object -ExpandProperty Name)
 if (-not $nomeExe) {
     Write-Warning "Executável InstaladorGLPI não encontrado em $pacote."
+    exit 3
+}
+# Duas versões na mesma pasta também misturam a pasta _internal.
+if ($nomeExe.Count -gt 1) {
+    Write-Warning "Há mais de uma versão do instalador em ${pacote}: $($nomeExe -join ', '). Extraia só uma versão em uma pasta nova e rode novamente."
     exit 3
 }
 
@@ -31,7 +36,7 @@ if ($pacote.TrimEnd('\').StartsWith($env:ProgramFiles.TrimEnd('\') + '\', [Strin
     Copy-Item -Path (Join-Path $pacote '*') -Destination $pasta -Recurse -Force
 }
 
-$exe = Join-Path $pasta $nomeExe
+$exe = Join-Path $pasta $nomeExe[0]
 $log = Join-Path $destinoBase "instalacao-$data.log"
 New-Item -ItemType Directory -Path $destinoBase -Force | Out-Null
 

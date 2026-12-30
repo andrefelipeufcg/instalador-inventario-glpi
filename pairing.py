@@ -1,6 +1,7 @@
 """Cliente HTTPS da API. Nunca encaminha o bearer para redirecionamentos."""
 import json
 import random
+import re
 import socket
 import ssl
 import time
@@ -59,6 +60,17 @@ def agent_settings(config):
     return {"server": config["server"], "tag": config["tag"], "oauth-client-id": config["client_id"],
             "oauth-client-secret": config["client_secret"], "no-ssl-check": "0", "debug": "0",
             "no-httpd": "1", "delaytime": "10"}
+
+
+def approval_code(notify):
+    """Mostra o código com as mesmas mensagens no Windows silencioso e no Linux."""
+    def show(code, _portal, machine):
+        if not isinstance(code, str) or re.fullmatch(r"[A-Z0-9]{5}-[A-Z0-9]{5}", code) is None:
+            raise ValueError("Código de aprovação inválido.")
+        notify(f"Solicitação enviada. Código de aprovação: {code}. Aguardando aprovação no GLPI.")
+        notify("No GLPI, acesse Configurar > Instalador do inventário, informe o código "
+               f"e confira se o computador exibido é {machine}.")
+    return show
 
 
 def obtain_config(portal, notify, cancelled, on_code=None, machine=None):

@@ -1,4 +1,6 @@
-﻿$Repositorio = 'https://github.com/andrefelipeufcg/instalador-inventario-glpi'
+﻿param([string]$Tag)
+
+$Repositorio = 'https://github.com/andrefelipeufcg/instalador-inventario-glpi'
 
 & {
     $ErrorActionPreference = 'Stop'
@@ -16,7 +18,8 @@
     $dono = $Matches[1]
     $nome = $Matches[2]
 
-    $tag = (Read-Host 'Informe a tag exata de homologação (ex.: v1.0.0-hom)').Trim()
+    if (-not $Tag) { $Tag = Read-Host 'Informe a tag exata de homologação (ex.: v1.0.0-hom)' }
+    $tag = $Tag.Trim()
     if ($tag -cnotmatch '^v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)-hom$') {
         throw 'Tag inválida. Use o formato vX.Y.Z-hom.'
     }

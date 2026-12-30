@@ -1,5 +1,9 @@
+import ctypes
 import os
+import subprocess
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
@@ -135,10 +139,11 @@ class SilentTests(unittest.TestCase):
         self.install.side_effect = lambda msi, checksum, config, notify: notify("Aguardando o agente")
         self.assertEqual(installer.main(), 0)
         log = self.log_file.read_text(encoding="utf-8")
-        for event in ("Código de aprovação: ABCDE-FGH23", "Aguardando aprovação", "Autorização recebida",
+        for event in ("Código de aprovação: ABCDE-FGH23", "Aguardando aprovação",
+                      "Configurar > Instalador do inventário", "PC-TESTE", "Autorização recebida",
                       "Aguardando o agente", "encerrado (código 0)"):
             self.assertIn(event, log)
-        for sensitive in ("fake-client-id", "fake-sensitive"):
+        for sensitive in ("fake-client-id", "fake-sensitive", self.portal):
             self.assertNotIn(sensitive, log)
 
     def test_invalid_approval_code_is_not_logged(self):
@@ -181,3 +186,60 @@ class SilentTests(unittest.TestCase):
         self.assertEqual(installer.main(), 5)
         self.assertEqual(self.log_file.read_text(encoding="utf-8"), "anterior")
         self.pair.assert_not_called()
+
+
+@unittest.skipUnless(os.name == "nt" and ctypes.windll.shell32.IsUserAnAdmin(), "Requer Windows e administrador")
+class ScriptTests(unittest.TestCase):
+    def test_folder_with_two_versions_is_refused(self):
+        pasta = Path(self.enterContext(TemporaryDirectory()))
+        interna = pasta / "pacote" / "_internal"
+        interna.mkdir(parents=True)
+        for nome in ("InstaladorGLPIv1.0.0.exe", "InstaladorGLPIv1.0.1.exe"):
+            (interna.parent / nome).touch()
+        script = interna / "instalar-silencioso.ps1"
+        script.write_bytes((Path(__file__).resolve().parents[1] / script.name).read_bytes())
+        # Se a conferência falhar, nada é gravado no sistema. O Windows redefine ProgramFiles em cada processo novo:
+        # a troca precisa ser feita dentro do PowerShell.
+        comando = f"$env:ProgramFiles = '{pasta}'; & '{script}'; exit $LASTEXITCODE"
+        resultado = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", comando],
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.assertEqual(resultado.returncode, 3)
+        self.assertIn(b"InstaladorGLPIv1.0.0.exe, InstaladorGLPIv1.0.1.exe", b" ".join(resultado.stdout.split()))
+        self.assertFalse((pasta / "InstaladorGLPI").exists())
+
+    def homologacao(self, *args, entrada=""):
+        """Executa o script com um GitHub simulado que não tem a release: nada é baixado nem gravado no sistema."""
+        pedidos = []
+
+        class GitHub(BaseHTTPRequestHandler):
+            def do_GET(self):
+                pedidos.append(self.path)
+                self.send_error(404)
+
+            def log_message(self, *_):
+                pass
+
+        servidor = self.enterContext(HTTPServer(("127.0.0.1", 0), GitHub))
+        threading.Thread(target=servidor.serve_forever, args=(0.01,), daemon=True).start()
+        self.addCleanup(servidor.shutdown)
+        script = Path(self.enterContext(TemporaryDirectory())) / "instalar-silencioso-homologacao.ps1"
+        texto = (Path(__file__).resolve().parents[1] / script.name).read_bytes()
+        self.assertEqual(texto.count(b"https://api.github.com"), 1)
+        script.write_bytes(texto.replace(b"https://api.github.com", f"http://127.0.0.1:{servidor.server_port}".encode()))
+        resultado = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), *args],
+                                   input=entrada.encode(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.assertEqual(resultado.returncode, 1)
+        return resultado.stdout, pedidos
+
+    def test_homologation_receives_or_asks_for_the_tag(self):
+        for args, entrada in ((["v1.0.0-hom"], ""), (["-Tag", "v1.0.0-hom"], ""), ([], "v1.0.0-hom\n")):
+            with self.subTest(args=args):
+                _, pedidos = self.homologacao(*args, entrada=entrada)
+                self.assertEqual(pedidos, ["/repos/andrefelipeufcg/instalador-inventario-glpi/releases/tags/v1.0.0-hom"])
+
+    def test_homologation_refuses_an_invalid_tag_without_contact(self):
+        for args, entrada in ((["v1.0.0"], "v1.0.0-hom\n"), ([], "\n")):
+            with self.subTest(args=args):
+                saida, pedidos = self.homologacao(*args, entrada=entrada)
+                self.assertEqual(pedidos, [])
+                self.assertIn(b"vX.Y.Z-hom", saida)
