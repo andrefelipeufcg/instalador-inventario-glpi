@@ -1,5 +1,6 @@
 import ctypes
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -189,6 +190,34 @@ class SilentTests(unittest.TestCase):
         self.assertEqual(installer.main(), 5)
         self.assertEqual(self.log_file.read_text(encoding="utf-8"), "anterior")
         self.pair.assert_not_called()
+
+
+@unittest.skipUnless(os.name == "nt", "Requer Windows")
+class LogTests(unittest.TestCase):
+    # No lugar do instalador: o log fica bloqueado por outro programa na segunda leitura e é liberado na terceira.
+    INSTALADOR = """$ErrorActionPreference = 'Stop'
+$log = '%s'
+$script:vez = 0
+$processo = New-Object psobject | Add-Member -PassThru ScriptMethod WaitForExit {
+    $script:vez++
+    if ($script:vez -eq 3) { $script:bloqueio.Close() }
+    [IO.File]::AppendAllText($log, "linha $script:vez`r`n")
+    if ($script:vez -eq 2) { $script:bloqueio = [IO.File]::Open($log, 'Open', 'Read', 'None') }
+    $script:vez -eq 3
+}
+"""
+
+    def test_locked_log_does_not_stop_the_script(self):
+        for nome in ("instalar-silencioso.ps1", "instalar-silencioso-producao.ps1", "instalar-silencioso-homologacao.ps1"):
+            with self.subTest(nome=nome):
+                pasta = Path(self.enterContext(TemporaryDirectory()))
+                acompanhamento = re.search(r"^ *\$lidas = 0.*?until \(\$terminou\)", (PASTA / nome).read_text(encoding="utf-8-sig"), re.M | re.S)
+                script = pasta / "teste.ps1"
+                script.write_text(self.INSTALADOR % (pasta / "instalacao.log") + acompanhamento[0], encoding="utf-8-sig")
+                resultado = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+                                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                self.assertEqual(resultado.stdout.decode("ascii", "replace").splitlines(), ["linha 1", "linha 2", "linha 3"])
+                self.assertEqual(resultado.returncode, 0)
 
 
 @unittest.skipUnless(os.name == "nt" and ctypes.windll.shell32.IsUserAnAdmin(), "Requer Windows e administrador")

@@ -48,9 +48,13 @@ $lidas = 0
 do {
     $terminou = $processo.WaitForExit(1000)
     if (Test-Path -LiteralPath $log -PathType Leaf) {
-        $linhas = @(Get-Content -LiteralPath $log -Encoding UTF8)
-        $linhas | Select-Object -Skip $lidas
-        $lidas = $linhas.Count
+        try {
+            $linhas = @(Get-Content -LiteralPath $log -Encoding UTF8)
+            $linhas | Select-Object -Skip $lidas
+            $lidas = $linhas.Count
+        } catch {
+            # Outro programa pode bloquear o log por um instante; a próxima leitura mostra o que faltou.
+        }
     }
 } until ($terminou)
 
