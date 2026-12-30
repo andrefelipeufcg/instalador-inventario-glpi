@@ -1,6 +1,7 @@
 import contextlib
 import hashlib
 import io
+import json
 import os
 import re
 import shutil
@@ -8,16 +9,20 @@ import signal
 import stat
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 LINUX = sys.platform.startswith("linux")
+PASTA = Path(__file__).resolve().parents[1] / "linux"
 if LINUX:
-    import instalador_linux as installer
+    sys.path.insert(0, str(PASTA))
+    import instalador as installer
     PASTA_PROTEGIDA = installer.pasta_protegida
 
 SEGREDO = "segredo-ficticio#'1"
@@ -128,6 +133,17 @@ class LinuxTestCase(unittest.TestCase):
             codigo = installer.main(list(args))
         self.saida = saida.getvalue()
         return codigo
+
+    def etapas(self):
+        """As mensagens do terminal, sem a data e a hora que cada linha precisa ter."""
+        linhas = self.saida.splitlines()
+        for linha in linhas:
+            self.assertRegex(linha, r"^\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\] \S")
+        return [linha[22:] for linha in linhas]
+
+    def aprovar(self, portal, notify, cancelled, on_code, machine):
+        on_code("ABCDE-FGH23", portal, machine)
+        return self.config
 
     def instalado(self, texto="# anterior\n"):
         self.sistema.instalado = self.sistema.ativo = self.sistema.habilitado = True
@@ -381,12 +397,38 @@ class InstalacaoTests(LinuxTestCase):
                   "Aguardando a atualização das listas de pacotes: 15 de 1800 segundos.",
                   "Instalando os pacotes necessários (até 1800 segundos).",
                   "Aguardando a instalação dos pacotes necessários: 15 de 1800 segundos.",
-                  "Instalando o GLPI Agent (até 1800 segundos).",
+                  "Instalando o serviço do GLPI Agent (até 1800 segundos).",
                   "Aguardando a instalação do GLPI Agent: 15 de 1800 segundos.",
-                  "Gravando e conferindo", "Enviando o primeiro inventário", "Inventário imediato concluído.", "Iniciando o serviço"]
+                  "Aplicando a configuração", "Enviando o primeiro inventário", "Inventário imediato concluído.", "Iniciando o serviço"]
         posicoes = [self.saida.find(etapa) for etapa in etapas]
         self.assertNotIn(-1, posicoes)
         self.assertEqual(posicoes, sorted(posicoes))
+
+    def test_output_follows_the_silent_windows_installer(self):
+        self.instalado()
+        self.pair.side_effect = self.aprovar
+        log = self.pasta / "instalacao.log"
+        with patch.object(installer.socket, "gethostname", return_value="pc-teste.example.test"):
+            self.assertEqual(self.main("--silent", "--log-file", str(log)), 0)
+        self.assertEqual(self.etapas(), [
+            "Iniciando o instalador em modo silencioso.",
+            "Conferindo o pacote e solicitando autorização ao GLPI.",
+            "Verificando a integridade do instalador oficial do agente.",
+            "Solicitação enviada. Código de aprovação: ABCDE-FGH23. Aguardando aprovação no GLPI.",
+            "No GLPI, acesse Configurar > Instalador do inventário, informe o código e confira se o computador exibido é pc-teste.",
+            "Autorização recebida. Iniciando a instalação ou reconfiguração do agente.",
+            "GLPI Agent já instalado. A configuração existente será atualizada.",
+            "Parando o serviço para aplicar a configuração.",
+            "Aplicando a configuração autorizada ao agente.",
+            "Configuração gravada. Acesso restrito ao root conferido.",
+            "Agente instalado e configurado. Enviando o primeiro inventário para o computador aparecer no GLPI agora "
+            "(até 300 segundos; depois disso, o serviço envia no próximo ciclo).",
+            "Inventário imediato concluído. Confirme no GLPI se o computador apareceu.",
+            "Iniciando o serviço para manter os inventários agendados.",
+            "Serviço em execução com a etiqueta 7. Confira o horário do inventário e a entidade no GLPI.",
+            "Instalação ou reconfiguração concluída. Confirme no GLPI se o inventário foi recebido.",
+            "Instalador encerrado (código 0)."])
+        self.assertEqual(log.read_text(encoding="utf-8"), self.saida)
 
     def test_installed_agent_only_gets_the_configuration(self):
         self.instalado()
@@ -511,11 +553,29 @@ class InventarioTests(LinuxTestCase):
 
 
 class LinhaDeComandoTests(LinuxTestCase):
-    def test_code_is_shown_with_the_menu_and_without_the_address(self):
-        def pair(portal, notify, cancelled, on_code, machine):
-            on_code("ABCDE-FGH23", portal, machine)
+    def test_execution_is_reported_while_waiting_for_the_approval(self):
+        aviso = "Instalador em execução. Acompanhe a última etapa registrada."
+        log = self.pasta / "execucao.log"
+
+        def esperar(*_):
+            prazo = time.monotonic() + 5
+            while log.read_text(encoding="utf-8").count(aviso) < 2:
+                self.assertLess(time.monotonic(), prazo, "O aviso não apareceu durante a espera.")
+                time.sleep(0.01)
             return self.config
-        self.pair.side_effect = pair
+
+        self.pair.side_effect = esperar
+        antes = threading.active_count()
+        with patch.object(installer, "INTERVALO_AVISO", 0.05):
+            self.assertEqual(self.main("--silent", "--log-file", str(log)), 0)
+        self.assertGreaterEqual(self.etapas().count(aviso), 2)
+        self.assertEqual(threading.active_count(), antes)
+
+    def test_execution_is_reported_every_15_seconds(self):
+        self.assertEqual(installer.INTERVALO_AVISO, 15)
+
+    def test_code_is_shown_with_the_menu_and_without_the_address(self):
+        self.pair.side_effect = self.aprovar
         self.assertEqual(self.main(), 0)
         self.assertIn("Código de aprovação: ABCDE-FGH23", self.saida)
         self.assertIn("Configurar > Instalador do inventário", self.saida)
@@ -530,6 +590,7 @@ class LinhaDeComandoTests(LinuxTestCase):
         self.pair.side_effect = ValueError("Solicitação expirada")
         self.assertEqual(self.main("--silent"), 3)
         self.assertFalse(self.sistema.usou("--no-question"))
+        self.assertIn("Falha na preparação ou autorização: Solicitação expirada", self.etapas())
 
     def test_log_file_is_new_and_restricted(self):
         log = self.pasta / "execucao.log"
@@ -593,14 +654,13 @@ class ExecutarTests(unittest.TestCase):
 
 @unittest.skipUnless(LINUX, "Requer Linux")
 class ScriptsTests(unittest.TestCase):
-    RAIZ = Path(__file__).resolve().parents[1]
-
     def build(self, portal, versao="v1.0.0"):
         pasta = Path(self.enterContext(TemporaryDirectory()))
-        shutil.copyfile(self.RAIZ / "build-linux.sh", pasta / "build-linux.sh")
+        (pasta / "linux").mkdir()
+        shutil.copyfile(PASTA / "build.sh", pasta / "linux" / "build.sh")
         (pasta / "files").mkdir()
         (pasta / "files" / "glpi-agent-1.21-linux-installer.pl").write_bytes(b"alterado")
-        resultado = subprocess.run(["bash", "build-linux.sh"], cwd=pasta, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        resultado = subprocess.run(["bash", "linux/build.sh"], cwd=pasta, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    env={"PATH": os.environ["PATH"], "PROVISIONING_URL": portal, "INSTALADOR_VERSAO": versao})
         self.assertNotEqual(resultado.returncode, 0)
         self.assertFalse((pasta / "dist").exists())
@@ -617,8 +677,89 @@ class ScriptsTests(unittest.TestCase):
     def test_build_refuses_a_different_official_installer(self):
         self.assertIn("diferente", self.build("https://glpi.example.test:8443/plugins/x/"))
 
-    def test_silent_scripts_differ_only_in_the_release_choice(self):
-        producao, homologacao = ((self.RAIZ / f"instalar-silencioso-linux-{canal}.sh").read_text(encoding="utf-8").split("# Igual nos dois scripts.\n")
+    def instalar(self, canal, *args, entrada="", tag="v1.0.0", prerelease=False, sha256=None):
+        """Executa o script com um GitHub simulado e uma pasta temporária no lugar de /opt; devolve código, saída e pedidos."""
+        pasta, arquivo, pedidos = self.enterContext(TemporaryDirectory()), io.BytesIO(), []
+        script = b'echo "argumentos: $*"; exit 9\n'
+        with tarfile.open(fileobj=arquivo, mode="w:gz") as tar:
+            membro = tarfile.TarInfo("pacote/instalador.sh")
+            membro.size = len(script)
+            tar.addfile(membro, io.BytesIO(script))
+        pacote = arquivo.getvalue()
+
+        class GitHub(BaseHTTPRequestHandler):
+            def do_GET(self):
+                pedidos.append(self.path)
+                corpo = pacote if self.path == "/pacote" else json.dumps({
+                    "draft": False, "prerelease": prerelease, "tag_name": tag, "assets": [{
+                        "name": f"InstaladorGLPI-Linux-{tag}.tar.gz", "state": "uploaded", "browser_download_url": f"{endereco}/pacote",
+                        "digest": "sha256:" + (sha256 or hashlib.sha256(pacote).hexdigest())}]}).encode()
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(corpo)
+
+            def log_message(self, *_):
+                pass
+
+        servidor = self.enterContext(HTTPServer(("127.0.0.1", 0), GitHub))
+        endereco = f"http://127.0.0.1:{servidor.server_port}"
+        threading.Thread(target=servidor.serve_forever, args=(0.01,), daemon=True).start()
+        self.addCleanup(servidor.shutdown)
+        texto = (PASTA / f"instalar-silencioso-{canal}.sh").read_text(encoding="utf-8")
+        for velho, novo in (("$EUID -ne 0", "0 -ne 0"), ("/usr/bin/python3", sys.executable), ("/opt/InstaladorGLPI", pasta),
+                            ("https://api.github.com", endereco)):
+            self.assertIn(velho, texto)
+            texto = texto.replace(velho, novo)
+        copia = Path(pasta) / "script.sh"
+        copia.write_text(texto, encoding="utf-8")
+        resultado = subprocess.run(["bash", str(copia), *args], input=entrada.encode(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        return resultado.returncode, resultado.stdout.decode("utf-8"), pedidos
+
+    RELEASES = "/repos/andrefelipeufcg/instalador-inventario-glpi/releases/"
+
+    def test_production_installs_the_latest_release(self):
+        codigo, saida, pedidos = self.instalar("producao", "--permitir-repositorios")
+        self.assertEqual((codigo, pedidos), (9, [self.RELEASES + "latest", "/pacote"]))
+        self.assertIn("Consultando a release mais recente no GitHub...", saida)
+        self.assertRegex(saida, r"argumentos: --silent --log-file \S+/instalacao.log --permitir-repositorios\n")
+
+    def test_production_refuses_a_homologation_release(self):
+        for release in ({"prerelease": True}, {"tag": "v1.0.0-hom"}):
+            with self.subTest(release=release):
+                codigo, _, pedidos = self.instalar("producao", **release)
+                self.assertEqual((codigo, pedidos), (3, [self.RELEASES + "latest"]))
+
+    def test_homologation_receives_or_asks_for_the_tag(self):
+        for args, entrada in ((["v1.0.0-hom"], ""), ([], "v1.0.0-hom\n")):
+            with self.subTest(args=args):
+                codigo, saida, pedidos = self.instalar("homologacao", *args, entrada=entrada, tag="v1.0.0-hom", prerelease=True)
+                self.assertEqual((codigo, pedidos), (9, [self.RELEASES + "tags/v1.0.0-hom", "/pacote"]))
+                self.assertIn("Consultando a pré-release v1.0.0-hom no GitHub...", saida)
+                self.assertRegex(saida, r"argumentos: --silent --log-file \S+/instalacao.log\n")
+
+    def test_homologation_refuses_an_invalid_tag_without_contact(self):
+        for args, entrada in ((["v1.0.0"], ""), (["1.0.0-hom"], "v1.0.0-hom\n"), ([], "\n"), ([], "")):
+            with self.subTest(args=args, entrada=entrada):
+                codigo, saida, pedidos = self.instalar("homologacao", *args, entrada=entrada)
+                self.assertEqual((codigo, pedidos), (1, []))
+                self.assertIn("Tag inválida", saida)
+
+    def test_homologation_refuses_another_release(self):
+        for release in ({"tag": "v1.0.1-hom", "prerelease": True}, {"tag": "v1.0.0-hom"}):
+            with self.subTest(release=release):
+                codigo, _, pedidos = self.instalar("homologacao", "v1.0.0-hom", **release)
+                self.assertEqual((codigo, len(pedidos)), (3, 1))
+
+    def test_changed_package_is_not_executed(self):
+        for canal, args, release in (("producao", [], {}), ("homologacao", ["v1.0.0-hom"], {"tag": "v1.0.0-hom", "prerelease": True})):
+            with self.subTest(canal=canal):
+                codigo, saida, _ = self.instalar(canal, *args, sha256="0" * 64, **release)
+                self.assertEqual(codigo, 3)
+                self.assertIn("O SHA-256 não confere", saida)
+                self.assertNotIn("argumentos:", saida)
+
+    def test_each_script_has_only_its_own_environment(self):
+        producao, homologacao = ((PASTA / f"instalar-silencioso-{canal}.sh").read_text(encoding="utf-8")
                                  for canal in ("producao", "homologacao"))
-        self.assertEqual((len(producao), len(homologacao)), (2, 2))
-        self.assertEqual(producao[1], homologacao[1])
+        self.assertNotIn("hom", producao)
+        self.assertNotIn("latest", homologacao)

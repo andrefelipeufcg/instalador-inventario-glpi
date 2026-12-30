@@ -8,16 +8,16 @@ Abra **Configurar > Instalador do inventário** ou a tela de aprovação da homo
 
 ## 2. Baixe e execute o script
 
-Baixe o arquivo `instalar-silencioso-homologacao.ps1` da pré-release de homologação, na seção **Assets**. Abra o **PowerShell como administrador** e rode a linha abaixo; ajuste o caminho se o arquivo não estiver em **Downloads**. Informe a tag exata quando solicitado, por exemplo `v1.0.0-hom`.
+Baixe o arquivo `instalar-silencioso-windows-homologacao.ps1` da pré-release de homologação, na seção **Assets**. Abra o **PowerShell como administrador** e rode a linha abaixo com a tag exata da pré-release; ajuste o caminho se o arquivo não estiver em **Downloads**. Sem a tag no comando, o script pergunta.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\Downloads\instalar-silencioso-homologacao.ps1"
+powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\Downloads\instalar-silencioso-windows-homologacao.ps1" v1.0.0-hom
 ```
 
 No **Prompt de Comando (cmd) como administrador**, use:
 
 ```bat
-powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\Downloads\instalar-silencioso-homologacao.ps1"
+powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\Downloads\instalar-silencioso-windows-homologacao.ps1" v1.0.0-hom
 ```
 
 Se o terminal de administrador foi aberto com outra conta, troque `$env:USERPROFILE` ou `%USERPROFILE%` pelo caminho completo da sua pasta, por exemplo `C:\Users\<usuário>\Downloads`.

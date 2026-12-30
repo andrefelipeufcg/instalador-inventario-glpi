@@ -10,6 +10,7 @@ import socket
 import stat
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile, mkstemp
@@ -19,7 +20,7 @@ try:
 except ImportError:  # Windows: o módulo não é usado, mas precisa continuar importável.
     fcntl = None
 
-from pairing import agent_settings, obtain_config
+from pairing import agent_settings, approval_code, obtain_config
 
 DONO = (0, 0)
 PASTA = Path(__file__).resolve().parent
@@ -81,6 +82,23 @@ def sinais_adiados():
             signal.signal(sinal, tratador)
     if recebidos:
         interromper()
+
+
+@contextlib.contextmanager
+def aviso_de_execucao(notify):
+    fim = threading.Event()
+
+    def avisar():
+        while not fim.wait(INTERVALO_AVISO):
+            notify("Instalador em execução. Acompanhe a última etapa registrada.")
+
+    linha = threading.Thread(target=avisar, daemon=True)
+    linha.start()
+    try:
+        yield
+    finally:
+        fim.set()
+        linha.join()
 
 
 def encerrar_grupo(processo):
@@ -217,7 +235,7 @@ def aguardar_apt(notify):
 
 def public_config():
     try:
-        from release_settings import SETTINGS  # Gerado pelo build-linux.sh.
+        from release_settings import SETTINGS  # Gerado pelo build.sh.
     except ImportError:
         raise ValueError("Pacote incompleto. Extraia novamente todo o pacote oficial.") from None
     portal, nome, sha256 = SETTINGS
@@ -311,7 +329,7 @@ def instalar_pacotes(distro, copia, notify):
         preparo = ["dnf", "-y", "install", "perl-interpreter", "perl-constant", "perl-parent", "perl-IO", "dnf-plugins-core"]
     for inicio, espera, comando in (
             ("Instalando os pacotes necessários", "a instalação dos pacotes necessários", preparo),
-            ("Instalando o GLPI Agent", "a instalação do GLPI Agent", ["perl", str(copia), "--no-question", "--verbose"])):
+            ("Instalando o serviço do GLPI Agent", "a instalação do GLPI Agent", ["perl", str(copia), "--no-question", "--verbose"])):
         codigo, saida = etapa(inicio, espera, comando)
         if codigo:
             for linha in re.sub(r"//[^/\s]*@", "//***@", saida).strip().splitlines()[-10:]:
@@ -383,14 +401,16 @@ def instalar(config, distro, copia, notify):
     anterior = CONF.read_bytes() if CONF.exists() else None
     try:
         if agente_instalado(distro):
-            notify("GLPI Agent já instalado. A versão será mantida e só a configuração será atualizada.")
+            notify("GLPI Agent já instalado. A configuração existente será atualizada.")
         else:
             with sinais_adiados():
                 instalar_pacotes(distro, copia, notify)
+        notify("Parando o serviço para aplicar a configuração.")
         servico("stop")
-        notify("Gravando e conferindo a configuração do agente.")
+        notify("Aplicando a configuração autorizada ao agente.")
         gravar(dados)
         conferir(settings)
+        notify("Configuração gravada. Acesso restrito ao root conferido.")
         avisar_opcoes(settings, notify)
         confirmado = inventario_imediato(notify)
         # Sem o estado anterior, o serviço envia um inventário completo ao novo destino.
@@ -402,6 +422,7 @@ def instalar(config, distro, copia, notify):
         time.sleep(ESPERA_SERVICO)
         if estado_servico() != (True, True):
             raise ValueError("O serviço glpi-agent não permaneceu ativo.")
+        notify(f"Serviço em execução com a etiqueta {settings['tag']}. Confira o horário do inventário e a entidade no GLPI.")
     except BaseException:
         restaurar(anterior, estado, notify)
         raise
@@ -411,7 +432,7 @@ def instalar(config, distro, copia, notify):
 def aplicar_configuracao(notify):
     """Reaplica as permissões e confere a configuração, sem contatar o GLPI nem alterar credenciais."""
     if not agente_instalado(distribuicao(OS_RELEASE.read_text(encoding="utf-8"))[0]):
-        notify("Falha: o GLPI Agent não está instalado neste computador.")
+        notify("Falha: GLPI Agent não encontrado neste computador.")
         return 7
     try:
         try:
@@ -434,7 +455,7 @@ def aplicar_configuracao(notify):
         notify(f"Falha: {erro} As credenciais foram mantidas. Execute o instalador completo; se repetir, solicite apoio à Infra.")
         return 8
     avisar_opcoes(settings, notify)
-    notify("Permissões reaplicadas e configuração do agente conferida.")
+    notify("Configuração do agente aplicada e conferida.")
     return 0
 
 
@@ -447,6 +468,7 @@ def preparar(opcoes, pasta, notify):
         if any(os.path.lexists(caminho) for caminho in caminhos):
             raise ValueError(f"Há uma instalação do GLPI Agent por {nome}. Remova-a antes de continuar.")
     portal, oficial, sha256 = public_config()
+    notify("Verificando a integridade do instalador oficial do agente.")
     copia = copia_conferida(oficial, sha256, pasta)
     if not agente_instalado(distro):
         autorizar_repositorios(repositorios_ausentes(distro, versao), opcoes, notify)
@@ -462,36 +484,29 @@ def executar_instalador(opcoes, notify):
     if not pasta_protegida(PASTA):
         notify("Falha: extraia o pacote como root em /opt/InstaladorGLPI, com escrita permitida só ao root, e execute novamente.")
         return 6
-    codigo = 4 if opcoes.aplicar_configuracao else 3
-
-    def show_code(code, _portal, machine):
-        if not isinstance(code, str) or re.fullmatch(r"[A-Z0-9]{5}-[A-Z0-9]{5}", code) is None:
-            raise ValueError("Código de aprovação inválido.")
-        notify(f"Computador: {machine}")
-        notify(f"Código de aprovação: {code}")
-        notify("No GLPI, acesse Configurar > Instalador do inventário, informe o código e confira o nome do computador.")
-
+    codigo, falha = (4, "Falha") if opcoes.aplicar_configuracao else (3, "Falha na preparação ou autorização")
     tratar_sinais(interromper)
     try:
         with trava():
             if opcoes.aplicar_configuracao:
                 return aplicar_configuracao(notify)
+            notify("Conferindo o pacote e solicitando autorização ao GLPI.")
             with TemporaryDirectory(prefix="instalador-glpi-", dir=str(TEMPORARIOS)) as pasta:
                 portal, distro, copia = preparar(opcoes, pasta, notify)
                 maquina = nome_do_computador()
-                notify("Solicitando autorização ao GLPI.")
-                config = obtain_config(portal, notify, lambda: False, show_code, maquina)
-                codigo = 4
-                notify("Autorização recebida.")
-                confirmado = instalar(config, distro, copia, notify)
+                with aviso_de_execucao(notify):  # Só depois da pergunta sobre os repositórios.
+                    config = obtain_config(portal, notify, lambda: False, approval_code(notify), maquina)
+                    codigo, falha = 4, "Falha ao instalar ou configurar o agente"
+                    notify("Autorização recebida. Iniciando a instalação ou reconfiguração do agente.")
+                    confirmado = instalar(config, distro, copia, notify)
     except KeyboardInterrupt:
         notify("Execução interrompida.")
         return 130
     except (OSError, ValueError) as erro:
-        notify(f"Falha: {erro}")
+        notify(f"{falha}: {erro}")
         return codigo
     except Exception as erro:  # Só o tipo: a mensagem pode ter dados recebidos do GLPI.
-        notify(f"Falha inesperada ({type(erro).__name__}).")
+        notify(f"Falha inesperada ({type(erro).__name__}). Confira a última etapa registrada.")
         return codigo
     if not confirmado:
         notify("Agente configurado e serviço ativo, mas o inventário imediato não foi confirmado. "
@@ -508,7 +523,7 @@ def abrir_saida():
 
 def main(args):
     with contextlib.redirect_stdout(abrir_saida()):
-        parser = argparse.ArgumentParser(prog="instalador-glpi.sh", allow_abbrev=False,
+        parser = argparse.ArgumentParser(prog="instalador.sh", allow_abbrev=False,
                                          description="Instala ou reconfigura o GLPI Agent com autorização do GLPI.")
         modo = parser.add_mutually_exclusive_group()
         modo.add_argument("--silent", action="store_true", help="não faz perguntas")
@@ -533,15 +548,21 @@ def main(args):
                 return 5
             registro = os.fdopen(descritor, "w", encoding="utf-8", errors="replace")
 
-        def notify(texto):
-            # Terminal fechado ou disco cheio não podem interromper a restauração.
-            with contextlib.suppress(OSError):
-                print(texto, flush=True)
-            if registro:
-                with contextlib.suppress(OSError):
-                    registro.write(time.strftime("[%Y-%m-%d %H:%M:%S] ") + texto + "\n")
-                    registro.flush()
+        uma_por_vez = threading.Lock()  # O aviso de execução escreve de outra thread.
 
+        def notify(texto):
+            with uma_por_vez:
+                linha = time.strftime("[%Y-%m-%d %H:%M:%S] ") + texto
+                # Terminal fechado ou disco cheio não podem interromper a restauração.
+                with contextlib.suppress(OSError):
+                    print(linha, flush=True)
+                if registro:
+                    with contextlib.suppress(OSError):
+                        registro.write(linha + "\n")
+                        registro.flush()
+
+        interativo = not (opcoes.silent or opcoes.aplicar_configuracao)
+        notify("Iniciando o instalador." if interativo else "Iniciando o instalador em modo silencioso.")
         codigo = executar_instalador(opcoes, notify)
         notify(f"Instalador encerrado (código {codigo}).")
         if registro:

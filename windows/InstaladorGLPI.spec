@@ -4,7 +4,8 @@ import os
 import re
 from PyInstaller.utils.win32.versioninfo import (FixedFileInfo, StringFileInfo, StringStruct, StringTable,
                                                  VarFileInfo, VarStruct, VSVersionInfo)
-root = Path(SPECPATH)
+pasta = Path(SPECPATH)
+root = pasta.parent
 # A tag da release entra no nome do executável (ex.: InstaladorGLPIv1.0.0.exe).
 versao = os.environ.get('INSTALADOR_VERSAO', '')
 if not re.fullmatch(r'[A-Za-z0-9._-]*', versao):
@@ -33,10 +34,10 @@ settings = tuple(public[key] for key in ('portal', 'msi', 'sha256'))
 (root / 'build' / 'release_settings.py').write_text(
     'SETTINGS = ' + repr(settings) + '\nVERSAO = ' + repr(versao) + '\n', encoding='utf-8')
 a = Analysis(
-    ['main.py'],
-    pathex=[str(root / 'build')],
+    [str(pasta / 'main.py')],
+    pathex=[str(root), str(root / 'build')],  # O pairing.py, comum ao Linux, fica na raiz.
     binaries=[],
-    datas=[(str(root / 'files' / msi), 'files'), (str(root / 'instalar-silencioso.ps1'), '.')],
+    datas=[(str(root / 'files' / msi), 'files'), (str(pasta / 'instalar-silencioso.ps1'), '.')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
@@ -63,7 +64,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    manifest='app.manifest',
+    manifest=str(pasta / 'app.manifest'),
     version=versao_info,
 )
 coll = COLLECT(

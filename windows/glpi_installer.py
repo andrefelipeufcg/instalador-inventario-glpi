@@ -416,7 +416,11 @@ def install_agent(msi, checksum, config, notify):
             notify("Configuração gravada. Acesso restrito a SYSTEM e Administradores conferido.")
         except Exception:
             if was_running:
-                win32serviceutil.StartService(SERVICE)
+                try:
+                    win32serviceutil.StartService(SERVICE)
+                except pywintypes.error as exc:
+                    notify(f"O serviço do GLPI Agent não voltou a iniciar e está parado (código {exc.winerror}). "
+                           "Até ser iniciado, o computador não envia inventário.")
             raise
         try:
             submit_initial_inventory(notify)

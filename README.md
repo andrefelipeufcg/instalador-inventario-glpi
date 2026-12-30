@@ -44,10 +44,10 @@ InstaladorGLPI<tag>.exe --silent --log-file <caminho-do-log>
 O código de aprovação aparece no log. O caminho do log deve ser absoluto, a pasta deve existir e o arquivo ainda não deve existir. Sem `--log-file`, o log é criado na pasta temporária da conta que executa o instalador.
 
 Roteiros prontos:
-- [Produção](ROTEIRO-INSTALACAO-SILENCIOSA-PRODUCAO.md): baixa a release **Latest**, confere o SHA-256 do ZIP e executa.
-- [Homologação](ROTEIRO-INSTALACAO-SILENCIOSA-HOMOLOGACAO.md): pede a tag exata `vX.Y.Z-hom`.
-- [Instalador já baixado](ROTEIRO-INSTALACAO-SILENCIOSA-INSTALADOR-BAIXADO.md): usa o script `_internal\instalar-silencioso.ps1` do pacote.
-- [Remota e em lote](ROTEIRO-INSTALACAO-REMOTA.md): Intune, GPO, WinRM e outras ferramentas de gestão.
+- [Produção](windows/ROTEIRO-INSTALACAO-SILENCIOSA-PRODUCAO.md): baixa a release **Latest**, confere o SHA-256 do ZIP e executa.
+- [Homologação](windows/ROTEIRO-INSTALACAO-SILENCIOSA-HOMOLOGACAO.md): usa a tag exata `vX.Y.Z-hom`, informada no comando ou quando o script pergunta.
+- [Instalador já baixado](windows/ROTEIRO-INSTALACAO-SILENCIOSA-INSTALADOR-BAIXADO.md): usa o script `_internal\instalar-silencioso.ps1` do pacote.
+- [Remota e em lote](windows/ROTEIRO-INSTALACAO-REMOTA.md): Intune, GPO, WinRM e outras ferramentas de gestão.
 
 Quando o GLPI recusa temporariamente novas solicitações (por exemplo, por limite de solicitações da mesma rede), o instalador aguarda e tenta de novo até três vezes. Enquanto aguarda a aprovação, ele tolera erros temporários do servidor por até 5 minutos.
 
@@ -61,7 +61,7 @@ Um único pacote, usado no terminal, atende servidores e desktops:
 ```bash
 sudo mkdir -p /opt/InstaladorGLPI
 sudo tar -xzf InstaladorGLPI-Linux-<tag>.tar.gz -C /opt/InstaladorGLPI --no-same-owner
-sudo /opt/InstaladorGLPI/InstaladorGLPI-Linux-<tag>/instalador-glpi.sh
+sudo /opt/InstaladorGLPI/InstaladorGLPI-Linux-<tag>/instalador.sh
 ```
 
 O terminal mostra o código de aprovação. Em qualquer dispositivo, entre no GLPI, acesse **Configurar > Instalador do inventário** e informe o código. A configuração fica em `/etc/glpi-agent/conf.d/99-instalador-glpi.cfg`, que só o root lê; o `agent.cfg` e os outros arquivos não são alterados. Se algo falhar antes de o serviço ficar ativo, a configuração anterior e o estado do serviço são restaurados.
@@ -73,7 +73,7 @@ O terminal mostra o código de aprovação. Em qualquer dispositivo, entre no GL
 | `--permitir-repositorios` | Em RHEL e derivados, permite ativar os repositórios EPEL e CRB/PowerTools, usados pelo instalador oficial. Sem a opção, o modo interativo pergunta e o modo `--silent` para antes da autorização. |
 | `--aplicar-configuracao` | Reaplica as permissões e confere a configuração, sem contatar o GLPI. |
 
-O [roteiro do Linux](ROTEIRO-INSTALACAO-LINUX.md) cobre os scripts silenciosos, SSH, Ansible e solução de problemas.
+O [roteiro do Linux](linux/ROTEIRO-INSTALACAO.md) cobre os scripts silenciosos, SSH, Ansible e solução de problemas.
 
 ## GLPI Agent Monitor
 
@@ -123,41 +123,44 @@ Os códigos são os mesmos no Windows e no Linux, exceto os indicados.
 
 ## Gerar uma release
 
-O workflow [`release.yml`](.github/workflows/release.yml) roda os testes no Windows e no Linux, baixa os instaladores oficiais do GLPI Agent 1.21, confere o SHA-256 fixado em [`build.ps1`](build.ps1) e em [`build-linux.sh`](build-linux.sh), gera os dois pacotes e os publica na mesma release, com os scripts silenciosos do ambiente.
+O workflow [`release.yml`](.github/workflows/release.yml) roda os testes no Windows e no Linux, baixa os instaladores oficiais do GLPI Agent 1.21, confere o SHA-256 fixado em [`build.ps1`](windows/build.ps1) e em [`build.sh`](linux/build.sh), gera os dois pacotes e os publica na mesma release, com os scripts silenciosos do ambiente.
 
 1. Em **Settings > Secrets and variables > Actions > Variables**, defina `PROVISIONING_URL_PROD` e `PROVISIONING_URL_HOM` com a URL HTTPS do plugin em cada ambiente, terminando em `/plugins/instaladorinventarioplugin`.
 2. Envie uma tag:
 
 | Tag | Variável | Publicação |
 | --- | --- | --- |
-| `vX.Y.Z` | `PROVISIONING_URL_PROD` | Release estável, marcada como **Latest**, com `instalar-silencioso-producao.ps1` e `instalar-silencioso-linux-producao.sh` |
-| `vX.Y.Z-hom` | `PROVISIONING_URL_HOM` | Pré-release, com `instalar-silencioso-homologacao.ps1` e `instalar-silencioso-linux-homologacao.sh` |
+| `vX.Y.Z` | `PROVISIONING_URL_PROD` | Release estável, marcada como **Latest**, com `instalar-silencioso-windows-producao.ps1` e `instalar-silencioso-linux-producao.sh` |
+| `vX.Y.Z-hom` | `PROVISIONING_URL_HOM` | Pré-release, com `instalar-silencioso-windows-homologacao.ps1` e `instalar-silencioso-linux-homologacao.sh` |
+
+No projeto, a pasta indica o sistema; na release, que não tem pastas, ele entra no nome. Por exemplo, `linux/instalar-silencioso-producao.sh` é publicado como `instalar-silencioso-linux-producao.sh`.
 
 A tag entra no nome dos pacotes (`InstaladorGLPI-Windows-x64-<tag>.zip` e `InstaladorGLPI-Linux-<tag>.tar.gz`) e do executável (`InstaladorGLPI<tag>.exe`). No Windows, também aparece no título da janela e em **Propriedades > Detalhes** do executável: **Versão do produto** mostra a tag; **Versão do arquivo** só aceita números (`1.0.0.0` na `v1.0.0`).
 
 **Actions > Instalador > Run workflow** gera os pacotes de homologação como artefatos, sem publicar release, com `hom-` e o início do commit no lugar da tag. O endereço do GLPI fica gravado em cada pacote: mudar a variável não altera pacotes já publicados.
 
-Para usar outra versão do GLPI Agent, atualize a versão e o SHA-256 oficial em `build.ps1` e `build-linux.sh`, homologue e gere uma nova release. As Actions do workflow são fixadas por SHA de commit, com a versão em comentário. O executável gerado ainda não tem assinatura institucional.
+Para usar outra versão do GLPI Agent, atualize a versão e o SHA-256 oficial em `windows/build.ps1` e `linux/build.sh`, homologue e gere uma nova release. As Actions do workflow são fixadas por SHA de commit, com a versão em comentário. O executável gerado ainda não tem assinatura institucional.
 
 **Build local** (PowerShell, Python 3.13 x64):
 
 ```powershell
 py -3.13 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements-windows.txt
+.\.venv\Scripts\python.exe -m pip install -r windows\requirements.txt
 $env:Path = (Resolve-Path .venv\Scripts).Path + ';' + $env:Path
 $env:INSTALADOR_VERSAO = 'vX.Y.Z-hom'
-.\build.ps1 -Portal https://SEU-GLPI/plugins/instaladorinventarioplugin
+.\windows\build.ps1 -Portal https://SEU-GLPI/plugins/instaladorinventarioplugin
 Compress-Archive dist\InstaladorGLPI\* "InstaladorGLPI-Windows-x64-$env:INSTALADOR_VERSAO.zip" -Force
 ```
 
 **Build local do Linux** (bash, com `curl` e `tar`):
 
 ```bash
-INSTALADOR_VERSAO=vX.Y.Z-hom PROVISIONING_URL=https://SEU-GLPI/plugins/instaladorinventarioplugin bash build-linux.sh
+INSTALADOR_VERSAO=vX.Y.Z-hom PROVISIONING_URL=https://SEU-GLPI/plugins/instaladorinventarioplugin bash linux/build.sh
 ```
 
 ## Desenvolvimento
 
-- Testes: execute `python -m unittest discover -s tests -v` no Windows (com `requirements-windows.txt` na venv) e no Linux (Python 3.11 ou mais novo, sem dependências). Cada sistema pula os testes do outro.
+- Pastas: `windows/` e `linux/` têm o código, os scripts e os roteiros de cada sistema. O `pairing.py`, na raiz, é usado pelos dois.
+- Testes: execute `python -m unittest discover -s tests -v` no Windows (com `windows/requirements.txt` na venv) e no Linux (Python 3.11 ou mais novo, sem dependências). Cada sistema pula os testes do outro.
 - O código do Linux precisa continuar compatível com o Python 3.6, usado pelo RHEL 8.
-- `.\build.ps1 -Portal <url> -PrepareOnly` prepara o MSI e as configurações sem gerar o executável, para rodar `python main.py` a partir do código.
+- `.\windows\build.ps1 -Portal <url> -PrepareOnly` prepara o MSI e as configurações sem gerar o executável, para rodar o código com `$env:PYTHONPATH = '.'; python windows\main.py`.

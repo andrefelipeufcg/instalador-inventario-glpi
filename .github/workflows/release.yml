@@ -46,20 +46,20 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.13'
-      - run: python -m pip install -r requirements-windows.txt
+      - run: python -m pip install -r windows/requirements.txt
       - run: python -m unittest discover -s tests -v
       - name: Gerar e compactar
         shell: pwsh
         run: |
-          ./build.ps1
+          ./windows/build.ps1
           Compress-Archive dist/InstaladorGLPI/* "InstaladorGLPI-Windows-x64-$env:INSTALADOR_VERSAO.zip"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: instalador
           path: |
             InstaladorGLPI-Windows-x64-*.zip
-            instalar-silencioso-homologacao.ps1
-            instalar-silencioso-producao.ps1
+            windows/instalar-silencioso-homologacao.ps1
+            windows/instalar-silencioso-producao.ps1
   linux:
     # Depende do job build, que valida a tag, o canal e a variável com a URL.
     needs: build
@@ -70,21 +70,21 @@ jobs:
         with:
           python-version: '3.13'
       - run: python -m unittest discover -s tests -v
-      - run: shellcheck ./*.sh
+      - run: shellcheck linux/*.sh
       - name: Gerar pacote
         env:
           PROVISIONING_URL: ${{ needs.build.outputs.channel == 'prod' && vars.PROVISIONING_URL_PROD || vars.PROVISIONING_URL_HOM }}
           INSTALADOR_VERSAO: ${{ needs.build.outputs.versao }}
         run: |
-          bash build-linux.sh
+          bash linux/build.sh
           mv dist/InstaladorGLPI-Linux-*.tar.gz .
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: instalador-linux
           path: |
             InstaladorGLPI-Linux-*.tar.gz
-            instalar-silencioso-linux-homologacao.sh
-            instalar-silencioso-linux-producao.sh
+            linux/instalar-silencioso-homologacao.sh
+            linux/instalar-silencioso-producao.sh
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [build, linux]
@@ -107,7 +107,10 @@ jobs:
             hom) release_flags=(--prerelease --latest=false --notes "⚠️ **Atenção:** esta é uma versão de **homologação** e não deve ser usada em ambiente de produção."); canal=homologacao ;;
             *) echo 'Canal de release invalido.' >&2; exit 1 ;;
           esac
-          arquivos=("InstaladorGLPI-Windows-x64-$TAG.zip" "instalar-silencioso-$canal.ps1"
+          # A release não tem pastas: o sistema vai no nome publicado.
+          mv "windows/instalar-silencioso-$canal.ps1" "instalar-silencioso-windows-$canal.ps1"
+          mv "linux/instalar-silencioso-$canal.sh" "instalar-silencioso-linux-$canal.sh"
+          arquivos=("InstaladorGLPI-Windows-x64-$TAG.zip" "instalar-silencioso-windows-$canal.ps1"
                     "InstaladorGLPI-Linux-$TAG.tar.gz" "instalar-silencioso-linux-$canal.sh")
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" "${release_flags[@]}"

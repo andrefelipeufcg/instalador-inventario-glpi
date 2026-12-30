@@ -3,7 +3,7 @@
 pasta=$(dirname -- "$(readlink -f -- "$0")")
 for python in /usr/bin/python3 /usr/libexec/platform-python; do
     if [ -x "$python" ]; then
-        exec "$python" -B -E -s "$pasta/instalador_linux.py" "$@"
+        exec "$python" -B -E -s "$pasta/instalador.py" "$@"
     fi
 done
 echo 'Falha: Python 3 não encontrado. Instale o pacote python3 e execute novamente.' >&2

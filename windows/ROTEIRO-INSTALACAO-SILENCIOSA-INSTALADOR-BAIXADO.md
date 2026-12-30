@@ -42,7 +42,7 @@ powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\Downloads\InstaladorGLPI
 
 Se o terminal de administrador foi aberto com outra conta, troque `$env:USERPROFILE` ou `%USERPROFILE%` pelo caminho completo da sua pasta, por exemplo `C:\Users\<usuário>\Downloads`.
 
-O script copia o pacote para `C:\Program Files\InstaladorGLPI\<data-hora>` (o instalador só é executado de uma pasta que apenas administradores podem alterar), inicia a instalação silenciosa e mostra o log no terminal. O log fica em `C:\Program Files\InstaladorGLPI\instalacao-<data-hora>.log`. Se o pacote já estiver dentro de `C:\Program Files`, ele é executado no próprio local.
+O script copia o pacote para `C:\Program Files\InstaladorGLPI\<data-hora>` (o instalador só é executado de uma pasta que apenas administradores podem alterar), inicia a instalação silenciosa e mostra o log no terminal. O log fica em `C:\Program Files\InstaladorGLPI\instalacao-<data-hora>.log`. Se o pacote já estiver dentro de `C:\Program Files`, ele é executado no próprio local. Extraia cada versão em uma pasta nova: com duas versões na mesma pasta, o script para com código `3`.
 
 ## 4. Aprove e confira o resultado
 

@@ -2,7 +2,6 @@ import argparse
 import ctypes
 import logging
 import os
-import re
 import sys
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -25,7 +24,7 @@ from PyQt5.QtWidgets import (QApplication, QButtonGroup, QFileIconProvider, QHBo
 
 from config_manager import public_config
 from glpi_installer import ConfiguracaoNaoConfirmada, aplicar_configuracao, install_agent, pacote_em_pasta_administrativa
-from pairing import obtain_config
+from pairing import approval_code, obtain_config
 
 try:
     from release_settings import VERSAO  # gerado pelo .spec no build; fora do executável não existe
@@ -291,17 +290,12 @@ def perform_silent_install(notify):
 
     notify("Conferindo o pacote e solicitando autorização ao GLPI.")
 
-    def show_code(code, _portal, _machine):
-        if not isinstance(code, str) or re.fullmatch(r"[A-Z0-9]{5}-[A-Z0-9]{5}", code) is None:
-            raise ValueError("Código de aprovação inválido.")
-        notify(f"Solicitação enviada. Código de aprovação: {code}. Aguardando aprovação no GLPI.")
-
     try:
         portal, msi, checksum = public_config()
         if not msi.is_file():
             notify("Falha: MSI ausente. Extraia todo o ZIP oficial.")
             return 3
-        config = obtain_config(portal, notify, lambda: False, show_code)
+        config = obtain_config(portal, notify, lambda: False, approval_code(notify))
     except ValueError as exc:
         notify(f"Falha na preparação ou autorização: {exc}")
         return 3
