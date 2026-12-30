@@ -84,7 +84,7 @@ class PairingTests(unittest.TestCase):
         self.assertEqual(shown, [("ABCDE-FGH23", "https://glpi.test/plugins/x", "servidor-01")])
 
     def test_shared_code_keeps_the_syntax_of_python_3_6(self):
-        for name in ("pairing.py", "instalador_linux.py"):
+        for name in ("pairing.py", "linux/instalador.py"):
             source = (Path(__file__).resolve().parent.parent / name).read_text(encoding="utf-8")
             ast.parse(source, name, feature_version=(3, 6))
 

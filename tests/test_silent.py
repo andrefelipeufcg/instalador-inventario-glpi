@@ -1,6 +1,7 @@
 import ctypes
 import os
 import subprocess
+import sys
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -8,7 +9,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
+PASTA = Path(__file__).resolve().parents[1] / "windows"
 if os.name == "nt":
+    sys.path.insert(0, str(PASTA))
     import main as installer
 
 
@@ -197,7 +200,7 @@ class ScriptTests(unittest.TestCase):
         for nome in ("InstaladorGLPIv1.0.0.exe", "InstaladorGLPIv1.0.1.exe"):
             (interna.parent / nome).touch()
         script = interna / "instalar-silencioso.ps1"
-        script.write_bytes((Path(__file__).resolve().parents[1] / script.name).read_bytes())
+        script.write_bytes((PASTA / script.name).read_bytes())
         # Se a conferência falhar, nada é gravado no sistema. O Windows redefine ProgramFiles em cada processo novo:
         # a troca precisa ser feita dentro do PowerShell.
         comando = f"$env:ProgramFiles = '{pasta}'; & '{script}'; exit $LASTEXITCODE"
@@ -223,7 +226,7 @@ class ScriptTests(unittest.TestCase):
         threading.Thread(target=servidor.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(servidor.shutdown)
         script = Path(self.enterContext(TemporaryDirectory())) / "instalar-silencioso-homologacao.ps1"
-        texto = (Path(__file__).resolve().parents[1] / script.name).read_bytes()
+        texto = (PASTA / script.name).read_bytes()
         self.assertEqual(texto.count(b"https://api.github.com"), 1)
         script.write_bytes(texto.replace(b"https://api.github.com", f"http://127.0.0.1:{servidor.server_port}".encode()))
         resultado = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), *args],

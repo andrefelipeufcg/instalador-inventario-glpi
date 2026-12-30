@@ -235,7 +235,7 @@ def aguardar_apt(notify):
 
 def public_config():
     try:
-        from release_settings import SETTINGS  # Gerado pelo build-linux.sh.
+        from release_settings import SETTINGS  # Gerado pelo build.sh.
     except ImportError:
         raise ValueError("Pacote incompleto. Extraia novamente todo o pacote oficial.") from None
     portal, nome, sha256 = SETTINGS

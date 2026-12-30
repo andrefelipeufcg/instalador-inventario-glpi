@@ -1,4 +1,5 @@
 import os
+import sys
 import tempfile
 import unittest
 import uuid
@@ -7,6 +8,7 @@ from unittest.mock import Mock, patch
 
 if os.name == "nt":
     import winreg
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "windows"))
     import glpi_installer as installer
 
 

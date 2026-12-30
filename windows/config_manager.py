@@ -8,7 +8,7 @@ def public_config():
         from release_settings import SETTINGS
         portal, msi, digest = SETTINGS
         return portal, Path(sys._MEIPASS) / "files" / msi, digest
-    root = Path(__file__).resolve().parent
+    root = Path(__file__).resolve().parents[1]
     metadata = root / "build/public.json"
     config = json.loads(metadata.read_text(encoding="utf-8"))
     return config["portal"], root / "files" / config["msi"], config["sha256"]

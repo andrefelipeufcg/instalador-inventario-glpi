@@ -1,6 +1,6 @@
 param([string]$Portal = $env:PROVISIONING_URL, [switch]$PrepareOnly)
 $ErrorActionPreference = 'Stop'
-Set-Location $PSScriptRoot
+Set-Location (Split-Path -Parent $PSScriptRoot)
 $uri = $null
 if (![Uri]::TryCreate($Portal, 'Absolute', [ref]$uri) -or $uri.Scheme -ne 'https' -or
     $uri.UserInfo -or $uri.Query -or $uri.Fragment -or $uri.AbsolutePath -notmatch '^(/[A-Za-z0-9._~-]+)*/?$') {
@@ -20,5 +20,5 @@ if (!(Test-Path -LiteralPath $msi)) {
 if ((Get-FileHash $msi).Hash -ne $expected) { throw 'MSI diferente da versão homologada para este build.' }
 @{portal=$uri.GetLeftPart('Path').TrimEnd('/'); msi=$name; sha256=$expected} | ConvertTo-Json | Set-Content -Encoding Ascii build/public.json
 if ($PrepareOnly) { return }
-python -m PyInstaller --clean --noconfirm InstaladorGLPI.spec
+python -m PyInstaller --clean --noconfirm windows/InstaladorGLPI.spec
 if ($LASTEXITCODE) { throw 'PyInstaller falhou.' }

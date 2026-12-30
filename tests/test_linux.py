@@ -19,8 +19,10 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 LINUX = sys.platform.startswith("linux")
+PASTA = Path(__file__).resolve().parents[1] / "linux"
 if LINUX:
-    import instalador_linux as installer
+    sys.path.insert(0, str(PASTA))
+    import instalador as installer
     PASTA_PROTEGIDA = installer.pasta_protegida
 
 SEGREDO = "segredo-ficticio#'1"
@@ -652,14 +654,13 @@ class ExecutarTests(unittest.TestCase):
 
 @unittest.skipUnless(LINUX, "Requer Linux")
 class ScriptsTests(unittest.TestCase):
-    RAIZ = Path(__file__).resolve().parents[1]
-
     def build(self, portal, versao="v1.0.0"):
         pasta = Path(self.enterContext(TemporaryDirectory()))
-        shutil.copyfile(self.RAIZ / "build-linux.sh", pasta / "build-linux.sh")
+        (pasta / "linux").mkdir()
+        shutil.copyfile(PASTA / "build.sh", pasta / "linux" / "build.sh")
         (pasta / "files").mkdir()
         (pasta / "files" / "glpi-agent-1.21-linux-installer.pl").write_bytes(b"alterado")
-        resultado = subprocess.run(["bash", "build-linux.sh"], cwd=pasta, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        resultado = subprocess.run(["bash", "linux/build.sh"], cwd=pasta, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    env={"PATH": os.environ["PATH"], "PROVISIONING_URL": portal, "INSTALADOR_VERSAO": versao})
         self.assertNotEqual(resultado.returncode, 0)
         self.assertFalse((pasta / "dist").exists())
@@ -704,7 +705,7 @@ class ScriptsTests(unittest.TestCase):
         endereco = f"http://127.0.0.1:{servidor.server_port}"
         threading.Thread(target=servidor.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(servidor.shutdown)
-        texto = (self.RAIZ / f"instalar-silencioso-linux-{canal}.sh").read_text(encoding="utf-8")
+        texto = (PASTA / f"instalar-silencioso-{canal}.sh").read_text(encoding="utf-8")
         for velho, novo in (("$EUID -ne 0", "0 -ne 0"), ("/usr/bin/python3", sys.executable), ("/opt/InstaladorGLPI", pasta),
                             ("https://api.github.com", endereco)):
             self.assertIn(velho, texto)
@@ -758,7 +759,7 @@ class ScriptsTests(unittest.TestCase):
                 self.assertNotIn("argumentos:", saida)
 
     def test_each_script_has_only_its_own_environment(self):
-        producao, homologacao = ((self.RAIZ / f"instalar-silencioso-linux-{canal}.sh").read_text(encoding="utf-8")
+        producao, homologacao = ((PASTA / f"instalar-silencioso-{canal}.sh").read_text(encoding="utf-8")
                                  for canal in ("producao", "homologacao"))
         self.assertNotIn("hom", producao)
         self.assertNotIn("latest", homologacao)
