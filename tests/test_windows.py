@@ -139,7 +139,7 @@ class WindowsTests(unittest.TestCase):
         self.registry.assert_called_once_with({}, remover_se_falhar=False)
         self.assertFalse(self.exe.exists())
 
-    def reconfigurar(self, mensagens):
+    def reconfigurar(self, mensagens, erro_ao_iniciar=None):
         """Reexecução com o agente já instalado e o serviço ativo, sem serviço nem MSI reais."""
         self.enterContext(patch.object(installer, "verificar_assinatura_msi"))
         self.enterContext(patch.object(installer, "service_status", return_value=installer.win32service.SERVICE_RUNNING))
@@ -148,6 +148,7 @@ class WindowsTests(unittest.TestCase):
         scm.OpenSCManager = scm.OpenService = scm.CloseServiceHandle = Mock()
         scm.QueryServiceConfig = Mock(return_value=(None,) * 7 + ("LocalSystem",))
         self.servico = self.enterContext(patch.object(installer, "win32serviceutil"))
+        self.servico.StartService.side_effect = erro_ao_iniciar
         self.enterContext(patch.object(installer.subprocess, "run", side_effect=AssertionError("MSI não deveria rodar")))
         installer.install_agent(Path(__file__), "digest", self.config, mensagens.append)
 
@@ -175,6 +176,14 @@ class WindowsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "não confirmada"):
             self.reconfigurar([])
         self.servico.StartService.assert_called_once_with(installer.SERVICE)
+
+    def test_service_that_does_not_restart_keeps_the_configuration_error(self):
+        self.monitor()
+        self.registry.side_effect = ValueError("não confirmada")
+        mensagens = []
+        with self.assertRaisesRegex(ValueError, "não confirmada"):
+            self.reconfigurar(mensagens, installer.pywintypes.error(1058, "StartService", "desativado"))
+        self.assertIn("está parado (código 1058)", mensagens[-1])
 
     def test_registry_properties(self):
         pairs = installer.agent_settings(self.config)
