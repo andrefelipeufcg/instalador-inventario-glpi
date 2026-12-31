@@ -6,7 +6,7 @@ import subprocess
 import sys
 import winreg
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 
 import win32api
 import win32con
@@ -245,19 +245,26 @@ def submit_initial_inventory(notify):
            f"no GLPI agora (até {INVENTORY_TIMEOUT} segundos; depois disso, o serviço envia no próximo ciclo).")
     try:
         # Usar o executável do BAT diretamente para encerrar o agente, não apenas o shell.
-        with subprocess.Popen([str(launcher), str(script), "--force", "--full"], cwd=agent_dir,
-                              env={**{k: v for k, v in os.environ.items() if not k.upper().startswith("PERL")},
-                                   "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                              creationflags=subprocess.CREATE_NO_WINDOW) as agent:
+        with TemporaryFile() as output, \
+                subprocess.Popen([str(launcher), str(script), "--force", "--full", "--logger=stderr"], cwd=agent_dir,
+                                 env={**{k: v for k, v in os.environ.items() if not k.upper().startswith("PERL")},
+                                      "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
+                                 stdout=output, stderr=subprocess.STDOUT,
+                                 creationflags=subprocess.CREATE_NO_WINDOW) as agent:
             try:
                 elapsed = 0
                 while elapsed < INVENTORY_TIMEOUT:
                     interval = min(INVENTORY_PROGRESS_INTERVAL, INVENTORY_TIMEOUT - elapsed)
                     try:
                         exit_code = agent.wait(timeout=interval)
+                        output.seek(0)
+                        text = output.read()
                         if exit_code:
                             notify(f"O agente encerrou com código {exit_code}. Confira o log do GLPI Agent.")
+                        elif b"[error]" in text or b"running task Inventory" not in text:
+                            # Mesmo com falha, o agente sai com código 0. A saída pode ter dados sensíveis: não mostrar.
+                            notify("O inventário imediato não foi confirmado. O serviço tentará novamente; aguarde antes "
+                                   "de pedir outra autorização. Para ver o motivo, confira o log do GLPI Agent.")
                         else:
                             notify("Inventário imediato concluído. Confirme no GLPI se o computador apareceu.")
                         return
