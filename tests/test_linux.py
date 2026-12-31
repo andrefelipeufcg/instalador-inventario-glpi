@@ -107,6 +107,7 @@ class LinuxTestCase(unittest.TestCase):
         for nome, valor in {
             "DONO": (os.getuid(), os.getgid()), "PASTA": self.pacote, "CONF": self.pasta / "conf.d" / "99-instalador-glpi.cfg",
             "ESTADO": self.pasta / "var", "TRAVA": self.pasta / "trava", "TEMPORARIOS": self.pasta,
+            "UUID_DMI": self.pasta / "product_uuid",
             "TRAVAS_APT": (self.pasta / "lock-frontend", self.pasta / "lists-lock"),
             "OS_RELEASE": self.pasta / "os-release", "SYSTEMD": self.pasta, "AGENTE": str(self.agente),
             "INCOMPATIVEIS": (("Snap", (str(self.pasta / "snap"),)),), "ESPERA_SERVICO": 0, "executar": self.sistema,
@@ -141,7 +142,7 @@ class LinuxTestCase(unittest.TestCase):
             self.assertRegex(linha, r"^\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\] \S")
         return [linha[22:] for linha in linhas]
 
-    def aprovar(self, portal, notify, cancelled, on_code, machine):
+    def aprovar(self, portal, notify, cancelled, on_code, machine, uuid):
         on_code("ABCDE-FGH23", portal, machine)
         return self.config
 
@@ -251,6 +252,15 @@ class PreRequisitosTests(LinuxTestCase):
             with self.subTest(nome=invalido), patch.object(installer.socket, "gethostname", return_value=invalido), \
                     self.assertRaises(ValueError):
                 installer.nome_do_computador()
+
+    def test_uuid_is_read_from_the_same_file_as_the_agent(self):
+        installer.UUID_DMI.write_text("4c4c4544-0000-4000-8000-000000000001\n", encoding="utf-8")
+        self.assertEqual(self.main("--silent"), 0)
+        self.assertEqual(self.pair.call_args.kwargs, {"uuid": "4c4c4544-0000-4000-8000-000000000001"})
+        installer.UUID_DMI.unlink()
+        self.assertEqual(installer.uuid_do_computador(), "")
+        installer.UUID_DMI.write_bytes(b"\xff\n")
+        self.assertEqual(installer.uuid_do_computador(), "")
 
     def test_folder_protection_checks_owner_and_mode_up_to_the_root(self):
         def lstat(caminho):
@@ -557,7 +567,7 @@ class LinhaDeComandoTests(LinuxTestCase):
         aviso = "Instalador em execução. Acompanhe a última etapa registrada."
         log = self.pasta / "execucao.log"
 
-        def esperar(*_):
+        def esperar(*_, **__):
             prazo = time.monotonic() + 5
             while log.read_text(encoding="utf-8").count(aviso) < 2:
                 self.assertLess(time.monotonic(), prazo, "O aviso não apareceu durante a espera.")
@@ -582,7 +592,7 @@ class LinhaDeComandoTests(LinuxTestCase):
         self.assertNotIn("https://", self.saida)
 
     def test_invalid_code_is_not_shown(self):
-        self.pair.side_effect = lambda portal, notify, cancelled, on_code, machine: on_code("x" * 43, portal, machine)
+        self.pair.side_effect = lambda portal, notify, cancelled, on_code, machine, uuid: on_code("x" * 43, portal, machine)
         self.assertEqual(self.main("--silent"), 3)
         self.assertNotIn("x" * 43, self.saida)
 

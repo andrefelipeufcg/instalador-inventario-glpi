@@ -67,6 +67,17 @@ def abrir_pela_sessao(alvo, parametros="", janela=1):
     return True
 
 
+def uuid_do_computador():
+    """O mesmo valor que o agente envia no inventário; vazio se o Windows não informar."""
+    pythoncom.CoInitialize()  # A janela consulta fora da linha de execução principal.
+    try:
+        for produto in win32com.client.GetObject(r"winmgmts:root\cimv2").ExecQuery("SELECT UUID FROM Win32_ComputerSystemProduct"):
+            return produto.UUID or ""
+    except (pythoncom.com_error, AttributeError):
+        pass
+    return ""
+
+
 class InstallThread(QThread):
     message = pyqtSignal(str)
     code = pyqtSignal(str, str, str)
@@ -76,7 +87,8 @@ class InstallThread(QThread):
             portal, msi, checksum = public_config()
             if not msi.is_file():
                 raise ValueError("MSI ausente. Extraia todo o ZIP oficial.")
-            config = obtain_config(portal, self.message.emit, self.isInterruptionRequested, self.code.emit)
+            config = obtain_config(portal, self.message.emit, self.isInterruptionRequested, self.code.emit,
+                                   uuid=uuid_do_computador())
             if not self.isInterruptionRequested():
                 self.authorized.emit()
                 install_agent(msi, checksum, config, self.message.emit)
@@ -295,7 +307,7 @@ def perform_silent_install(notify):
         if not msi.is_file():
             notify("Falha: MSI ausente. Extraia todo o ZIP oficial.")
             return 3
-        config = obtain_config(portal, notify, lambda: False, approval_code(notify))
+        config = obtain_config(portal, notify, lambda: False, approval_code(notify), uuid=uuid_do_computador())
     except ValueError as exc:
         notify(f"Falha na preparação ou autorização: {exc}")
         return 3

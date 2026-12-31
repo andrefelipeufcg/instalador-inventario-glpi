@@ -7,7 +7,7 @@ As seções abaixo tratam do Windows, salvo indicação. No Linux, o fluxo e a a
 ## Como funciona
 
 1. O técnico executa `InstaladorGLPI<tag>.exe` como administrador no computador a inventariar.
-2. O instalador registra uma solicitação no GLPI com o nome do computador e exibe um código de aprovação no formato `XXXXX-XXXXX`.
+2. O instalador registra uma solicitação no GLPI com o nome e o UUID do computador e exibe um código de aprovação no formato `XXXXX-XXXXX`.
 3. No GLPI, um técnico autorizado informa o código, confere o computador, escolhe a área e o bloco e autoriza a instalação.
 4. O instalador recebe a configuração do bloco e:
    - confere o SHA-256 e a assinatura digital (TECLIB SAS) do MSI incluído no pacote;
