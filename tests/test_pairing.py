@@ -83,6 +83,16 @@ class PairingTests(unittest.TestCase):
         self.assertEqual(json.loads(opener.return_value.open.call_args_list[0].args[0].data), {"machine": "servidor-01"})
         self.assertEqual(shown, [("ABCDE-FGH23", "https://glpi.test/plugins/x", "servidor-01")])
 
+    def test_computer_uuid_is_sent_only_when_it_identifies_the_computer(self):
+        valid = "4C4C4544-0000-4000-8000-000000000001"
+        for uuid, sent in ((valid, {"uuid": valid}), ("", {}), ("Not Specified", {}), (valid + "\n", {}),
+                           ("00000000-0000-0000-0000-000000000000", {})):
+            with self.subTest(uuid=uuid), patch("pairing.build_opener") as opener, patch("pairing.time.sleep"):
+                opener.return_value.open.side_effect = [
+                    self.reply(b'{"device":"d","code":"ABCDE-FGH23","expires_in":600}', 201), self.reply(b'{"tag":"t"}', 200)]
+                obtain_config("https://glpi.test/plugins/x", lambda _: None, lambda: False, machine="PC-01", uuid=uuid)
+                self.assertEqual(json.loads(opener.return_value.open.call_args_list[0].args[0].data), {"machine": "PC-01", **sent})
+
     def test_shared_code_keeps_the_syntax_of_python_3_6(self):
         for name in ("pairing.py", "linux/instalador.py"):
             source = (Path(__file__).resolve().parent.parent / name).read_text(encoding="utf-8")

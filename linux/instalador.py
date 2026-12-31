@@ -30,6 +30,7 @@ TRAVA = Path("/run/instalador-glpi.lock")
 TRAVAS_APT = (Path("/var/lib/dpkg/lock-frontend"), Path("/var/lib/apt/lists/lock"))
 TEMPORARIOS = Path("/var/lib")
 OS_RELEASE = Path("/etc/os-release")
+UUID_DMI = Path("/sys/class/dmi/id/product_uuid")
 SYSTEMD = Path("/run/systemd/system")
 AGENTE = "/usr/bin/glpi-agent"
 VERSOES = {"debian": 11, "ubuntu": 20, "rhel": 8, "rocky": 8, "almalinux": 8, "ol": 8}
@@ -170,6 +171,13 @@ def nome_do_computador():
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", nome):
         raise ValueError("O nome deste computador é inválido. Use letras sem acento, números e hífen.")
     return nome
+
+
+def uuid_do_computador():
+    """O mesmo valor que o agente envia no inventário; vazio se o sistema não informar."""
+    with contextlib.suppress(OSError, UnicodeDecodeError):
+        return UUID_DMI.read_text(encoding="utf-8").strip()
+    return ""
 
 
 def agente_instalado(distro):
@@ -495,7 +503,8 @@ def executar_instalador(opcoes, notify):
                 portal, distro, copia = preparar(opcoes, pasta, notify)
                 maquina = nome_do_computador()
                 with aviso_de_execucao(notify):  # Só depois da pergunta sobre os repositórios.
-                    config = obtain_config(portal, notify, lambda: False, approval_code(notify), maquina)
+                    config = obtain_config(portal, notify, lambda: False, approval_code(notify), maquina,
+                                           uuid=uuid_do_computador())
                     codigo, falha = 4, "Falha ao instalar ou configurar o agente"
                     notify("Autorização recebida. Iniciando a instalação ou reconfiguração do agente.")
                     confirmado = instalar(config, distro, copia, notify)

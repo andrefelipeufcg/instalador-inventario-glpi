@@ -73,8 +73,12 @@ def approval_code(notify):
     return show
 
 
-def obtain_config(portal, notify, cancelled, on_code=None, machine=None):
+def obtain_config(portal, notify, cancelled, on_code=None, machine=None, uuid=""):
     machine = machine or socket.gethostname()
+    requested = {"machine": machine}
+    # Sem um UUID que identifique o computador, o GLPI confere só o nome.
+    if re.fullmatch(r"[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}", uuid) and uuid.strip("0-"):
+        requested["uuid"] = uuid
     address = urlsplit(portal)
     if address.scheme != "https":
         raise ValueError("O endereço do GLPI precisa usar HTTPS.")
@@ -98,7 +102,7 @@ def obtain_config(portal, notify, cancelled, on_code=None, machine=None):
     try:
         for attempt in range(1, CREATE_ATTEMPTS + 1):
             try:
-                _, pending = post("/api/requests", {"machine": machine})
+                _, pending = post("/api/requests", requested)
                 break
             except HTTPError as exc:
                 if exc.code != 429:

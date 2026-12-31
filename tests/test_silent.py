@@ -53,6 +53,21 @@ class WindowTests(unittest.TestCase):
 
 
 @unittest.skipUnless(os.name == "nt", "Requer Windows")
+class UuidTests(unittest.TestCase):
+    def test_uuid_is_the_one_the_agent_reads_from_windows(self):
+        lidos = []
+        # A janela consulta fora da linha de execução principal, onde o COM ainda não foi iniciado.
+        leitura = threading.Thread(target=lambda: lidos.append(installer.uuid_do_computador()))
+        leitura.start()
+        leitura.join()
+        self.assertRegex(lidos[0], r"\A[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\Z")
+
+    def test_without_wmi_the_uuid_is_empty(self):
+        with patch.object(installer.win32com.client, "GetObject", side_effect=installer.pythoncom.com_error):
+            self.assertEqual(installer.uuid_do_computador(), "")
+
+
+@unittest.skipUnless(os.name == "nt", "Requer Windows")
 class SilentTests(unittest.TestCase):
     def setUp(self):
         self.log_file = Path(self.enterContext(TemporaryDirectory())) / "execucao.log"
@@ -65,6 +80,7 @@ class SilentTests(unittest.TestCase):
         self.portal = "https://glpi.test/plugins/instaladorinventarioplugin"
         self.public = self.enterContext(patch.object(installer, "public_config", return_value=(self.portal, self.msi, "hash")))
         self.pair = self.enterContext(patch.object(installer, "obtain_config", return_value={"tag": "AREA-02"}))
+        self.uuid = self.enterContext(patch.object(installer, "uuid_do_computador", return_value="UUID-TESTE"))
         self.install = self.enterContext(patch.object(installer, "install_agent"))
         self.addCleanup(self.ui.assert_not_called)
 
@@ -75,6 +91,13 @@ class SilentTests(unittest.TestCase):
         self.assertEqual(installer.main(), 0)
         self.assertEqual([call[0] for call in steps.mock_calls], ["pair", "install"])
         self.assertEqual(self.install.call_args.args[:3], (self.msi, "hash", {"tag": "AREA-02"}))
+        self.assertEqual(self.pair.call_args.kwargs, {"uuid": "UUID-TESTE"})
+
+    def test_window_sends_the_computer_uuid(self):
+        thread = installer.InstallThread()
+        with patch.object(thread, "isInterruptionRequested", return_value=True):
+            thread.run()
+        self.assertEqual(self.pair.call_args.kwargs, {"uuid": "UUID-TESTE"})
 
     def test_without_elevation_does_not_request_authorization(self):
         self.admin.return_value = 0
@@ -135,7 +158,7 @@ class SilentTests(unittest.TestCase):
         self.assertIn("encerrado (código 4)", self.log_file.read_text(encoding="utf-8"))
 
     def test_silent_log_records_pairing_and_installation_without_credentials(self):
-        def pair(portal, notify, cancelled, on_code):
+        def pair(portal, notify, cancelled, on_code, uuid):
             on_code("ABCDE-FGH23", portal, "PC-TESTE")
             return {"client_id": "fake-client-id", "client_secret": "fake-sensitive"}
 
@@ -152,7 +175,7 @@ class SilentTests(unittest.TestCase):
 
     def test_invalid_approval_code_is_not_logged(self):
         bearer = "x" * 43
-        self.pair.side_effect = lambda portal, notify, cancelled, on_code: on_code(bearer, portal, "PC-TESTE")
+        self.pair.side_effect = lambda portal, notify, cancelled, on_code, uuid: on_code(bearer, portal, "PC-TESTE")
         self.assertEqual(installer.main(), 3)
         self.assertNotIn(bearer, self.log_file.read_text(encoding="utf-8"))
         self.install.assert_not_called()
