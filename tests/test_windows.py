@@ -218,22 +218,27 @@ class WindowsTests(unittest.TestCase):
         agent.kill.assert_called_once_with()
         self.assertEqual(Path(popen.call_args.args[0][0]).name, "glpi-agent.exe")
         self.assertFalse(any(name.upper().startswith("PERL") for name in popen.call_args.kwargs["env"]))
-        self.assertEqual(popen.call_args.args[0][2:], ["--force", "--full"])
+        self.assertEqual(popen.call_args.args[0][2:], ["--force", "--full", "--logger=stderr"])
         # Interrompido no meio do envio: o estado gravado pelo agente não pode deixar o próximo ciclo parcial.
         self.assertFalse(self.estado.exists())
 
     def test_inventory_exit_does_not_confirm_receipt(self):
-        for code, expected in ((0, "Confirme no GLPI"), (1, "código 1")):
-            with self.subTest(code=code), patch.object(Path, "is_file", return_value=True), patch.object(installer.subprocess, "Popen") as popen:
+        popen = installer.subprocess.Popen
+        sent = "[info] running task Inventory\n"
+        for code, output, expected in ((0, sent, "Confirme no GLPI"), (1, sent, "código 1"),
+                                       (0, sent + "[error] [http client] server error", "não foi confirmado"),
+                                       (0, "[info] sending contact request", "não foi confirmado")):
+            # Um processo real no lugar do agente, que termina com código 0 mesmo quando o envio falha.
+            script = f"import sys; sys.stderr.write({output!r}); sys.exit({code})"
+            with self.subTest(code=code, output=output), patch.object(Path, "is_file", return_value=True), \
+                    patch.object(installer.subprocess, "Popen",
+                                 side_effect=lambda _, **kwargs: popen([sys.executable, "-c", script], **kwargs)):
                 self.estado.parent.mkdir(parents=True, exist_ok=True)
                 self.estado.write_text("{}", encoding="utf-8")
                 messages = []
-                agent = popen.return_value.__enter__.return_value
-                agent.wait.return_value = code
-                agent.poll.return_value = code
                 installer.submit_initial_inventory(messages.append)
                 self.assertIn(expected, messages[-1])
-                agent.kill.assert_not_called()
+                self.assertNotIn("server error", " ".join(messages))
                 self.assertFalse(self.estado.exists())
 
     def test_inventory_without_state_file_or_launch_failure(self):

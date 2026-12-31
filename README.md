@@ -118,7 +118,7 @@ Os códigos são os mesmos no Windows e no Linux, exceto os indicados.
 ## Conferir o resultado
 
 - Em **Ativos > Computadores**, confira se o **horário do último inventário** avançou e se a entidade e a localização estão corretas. O código `0` indica que o instalador terminou, não que o GLPI recebeu o inventário.
-- Se a rede estava indisponível ou o inventário imediato passou de 5 minutos, o serviço envia um inventário completo no próximo ciclo.
+- Se a rede estava indisponível, o inventário imediato não foi confirmado ou passou de 5 minutos, o serviço envia um inventário completo no próximo ciclo. Aguarde esse envio antes de pedir outra autorização.
 - A pasta `C:\Program Files\InstaladorGLPI-Dados` guarda uma cópia do MSI usada pelo Windows em reparos do agente. Apague-a somente depois de desinstalar o agente.
 
 ## Gerar uma release
