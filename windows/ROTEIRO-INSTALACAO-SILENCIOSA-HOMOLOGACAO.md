@@ -22,6 +22,12 @@ powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\Downloads\instalar-silen
 
 Se o terminal de administrador foi aberto com outra conta, troque `$env:USERPROFILE` ou `%USERPROFILE%` pelo caminho completo da sua pasta, por exemplo `C:\Users\<usuário>\Downloads`.
 
+**Ou em uma linha, sem baixar o arquivo `.ps1`.** O comando é o mesmo no PowerShell e no Prompt de Comando, sempre como administrador. Substitua `v1.0.0-hom` pela tag exata da pré-release **nos dois lugares**, no endereço e no final (`latest` não funciona aqui, porque não inclui pré-releases):
+
+```powershell
+powershell -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((New-Object Net.WebClient).DownloadString('https://github.com/andrefelipeufcg/instalador-inventario-glpi/releases/download/v1.0.0-hom/instalar-silencioso-windows-homologacao.ps1'))) v1.0.0-hom"
+```
+
 O repositório e o ZIP precisam estar acessíveis publicamente. A verificação SHA-256 confirma que o ZIP corresponde ao publicado, mas não substitui a assinatura do executável.
 
 ## 3. Aprove e confira o resultado
