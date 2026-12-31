@@ -57,7 +57,13 @@ curl -fsSL https://github.com/andrefelipeufcg/instalador-inventario-glpi/release
 sudo bash instalar-silencioso-linux-homologacao.sh v1.0.0-hom
 ```
 
-Quando for necessário, acrescente `--permitir-repositorios` ao final do comando. Na instalação em uma linha, termine com `| sudo bash -s -- --permitir-repositorios`.
+Ou em uma linha, com a tag exata nos dois lugares, porque `latest` não inclui pré-releases:
+
+```bash
+curl -fsSL https://github.com/andrefelipeufcg/instalador-inventario-glpi/releases/download/v1.0.0-hom/instalar-silencioso-linux-homologacao.sh | sudo bash -s -- v1.0.0-hom
+```
+
+Quando for necessário, acrescente `--permitir-repositorios` ao final do comando. Na instalação de produção em uma linha, termine com `| sudo bash -s -- --permitir-repositorios`.
 
 ## 4. SSH e lote
 
