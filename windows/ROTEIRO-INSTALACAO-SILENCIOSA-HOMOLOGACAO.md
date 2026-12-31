@@ -8,7 +8,7 @@ Abra **Configurar > Instalador do inventário** ou a tela de aprovação da homo
 
 ## 2. Baixe e execute o script
 
-Baixe o arquivo `instalar-silencioso-windows-homologacao.ps1` da pré-release de homologação, na seção **Assets**. Abra o **PowerShell como administrador** e rode a linha abaixo com a tag exata da pré-release; ajuste o caminho se o arquivo não estiver em **Downloads**. Sem a tag no comando, o script pergunta.
+Baixe o arquivo `instalar-silencioso-windows-homologacao.ps1` da pré-release de homologação, na seção **Assets**. Abra o **PowerShell como administrador** e rode a linha abaixo, substituindo `v1.0.0-hom` pela tag exata da pré-release; ajuste o caminho se o arquivo não estiver em **Downloads**. Sem a tag no comando, o script pergunta.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\Downloads\instalar-silencioso-windows-homologacao.ps1" v1.0.0-hom

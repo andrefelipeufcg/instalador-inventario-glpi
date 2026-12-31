@@ -51,13 +51,13 @@ Ou em uma linha, sem salvar o script:
 curl -fsSL https://github.com/andrefelipeufcg/instalador-inventario-glpi/releases/latest/download/instalar-silencioso-linux-producao.sh | sudo bash
 ```
 
-**Homologação** (baixe o script da pré-release e informe a tag exata; sem ela, o script pergunta):
+**Homologação** (baixe o script da pré-release e substitua `v1.0.0-hom` pela tag exata; sem a tag, o script pergunta):
 
 ```bash
 sudo bash instalar-silencioso-linux-homologacao.sh v1.0.0-hom
 ```
 
-Ou em uma linha, com a tag exata nos dois lugares, porque `latest` não inclui pré-releases:
+Ou em uma linha. Substitua `v1.0.0-hom` pela tag exata da pré-release **nos dois lugares**, no endereço e no final (`latest` não funciona aqui, porque não inclui pré-releases):
 
 ```bash
 curl -fsSL https://github.com/andrefelipeufcg/instalador-inventario-glpi/releases/download/v1.0.0-hom/instalar-silencioso-linux-homologacao.sh | sudo bash -s -- v1.0.0-hom
